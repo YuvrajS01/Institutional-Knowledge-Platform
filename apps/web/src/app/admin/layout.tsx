@@ -4,8 +4,9 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
+import { Button } from '../../components/ui/button';
 import { apiRequest } from '../../lib/api';
-import { getSession, clearSession } from '../../lib/auth';
+import { clearSession, getSession } from '../../lib/auth';
 
 const NAV_ITEMS = [
   { href: '/admin', label: 'Overview' },
@@ -38,23 +39,23 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }
 
   return (
-    <main className="admin-main">
-      <header className="admin-header">
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
         <div>
-          <h1>Admin</h1>
-          <p className="muted">Signed in as {userName || '…'}</p>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Admin</h1>
+          <p className="mt-1 text-sm text-slate-500">Signed in as {userName || '…'} · Manage institution content</p>
         </div>
-        <button type="button" className="secondary" onClick={signOut}>
+        <Button variant="secondary" size="sm" onClick={signOut}>
           Sign out
-        </button>
-      </header>
+        </Button>
+      </div>
 
-      <nav className="admin-nav" aria-label="Admin sections">
+      <nav className="flex gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1" aria-label="Admin sections">
         {NAV_ITEMS.map((item) => (
           <Link
             key={item.label}
             href={item.href}
-            className={pathname === item.href ? 'active' : undefined}
+            className={`shrink-0 rounded-lg px-4 py-2 text-sm font-medium transition-colors ${pathname === item.href ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}`}
           >
             {item.label}
           </Link>
@@ -62,6 +63,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       </nav>
 
       {children}
-    </main>
+    </div>
   );
 }

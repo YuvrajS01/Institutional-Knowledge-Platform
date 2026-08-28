@@ -5,6 +5,10 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
+import { Badge } from '../../components/ui/badge';
+import { Button } from '../../components/ui/button';
+import { Card } from '../../components/ui/card';
+import { Input } from '../../components/ui/input';
 import { ApiError, apiRequest } from '../../lib/api';
 import { clearSession, getSession } from '../../lib/auth';
 
@@ -167,122 +171,135 @@ export default function AdminPage() {
 
   if (state.phase === 'loading') {
     return (
-      <main className="auth-main">
-        <p>Loading admin panel…</p>
-      </main>
+      <div className="space-y-4">
+        <div className="h-6 w-32 animate-pulse rounded bg-slate-100" />
+        <div className="h-48 w-full animate-pulse rounded-xl bg-slate-100" />
+      </div>
     );
   }
 
   if (state.phase === 'error') {
     return (
-      <main className="auth-main">
-        <p className="error" role="alert">
+      <div className="space-y-4">
+        <p className="rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700" role="alert">
           {state.message}
         </p>
-        <Link href="/login">Back to sign in</Link>
-      </main>
+        <Link href="/login" className="text-sm font-medium text-[#1d4ed8] hover:underline">
+          Back to sign in
+        </Link>
+      </div>
     );
   }
 
   return (
-    <div>
+    <div className="space-y-6">
+      {/* Stats */}
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Card className="p-5">
+          <p className="text-xs font-medium uppercase tracking-wider text-slate-500">Institution</p>
+          <p className="mt-1 text-sm font-semibold text-slate-900">{institution?.name ?? '—'}</p>
+          <p className="text-xs text-slate-500">{institution?.slug ?? ''}</p>
+        </Card>
+        <Card className="p-5">
+          <p className="text-xs font-medium uppercase tracking-wider text-slate-500">Departments</p>
+          <p className="mt-1 text-2xl font-bold text-slate-900">{departments.length}</p>
+          <p className="text-xs text-slate-500">{departments.filter((d) => d.status === 'ACTIVE').length} active</p>
+        </Card>
+        <Card className="p-5 bg-gradient-to-br from-[#1d4ed8] to-[#1e40af] text-white border-0">
+          <p className="text-xs font-medium uppercase tracking-wider text-blue-100">Quick actions</p>
+          <div className="mt-3 flex flex-col gap-2">
+            <Link href="/admin/documents/upload" className="rounded-lg bg-white px-3 py-2 text-xs font-semibold text-[#1d4ed8] text-center hover:bg-blue-50">
+              Upload document
+            </Link>
+            <Link href="/admin/documents/review-queue" className="rounded-lg bg-white/15 px-3 py-2 text-xs font-medium text-white text-center hover:bg-white/20">
+              Review queue →
+            </Link>
+          </div>
+        </Card>
+      </div>
+
       {notice && (
-        <p className="notice" role="status">
+        <p className="rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-700" role="status">
           {notice}
         </p>
       )}
       {formError && (
-        <p className="error" role="alert">
+        <p className="rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700" role="alert">
           {formError}
         </p>
       )}
 
       {institution && (
-        <section className="card">
-          <h2>Institution</h2>
-          <p className="muted">
-            {institution.slug} · {institution.name}
+        <Card className="p-6">
+          <h2 className="text-sm font-semibold text-slate-900">Institution settings</h2>
+          <p className="mt-1 text-xs text-slate-500">
+            {institution.slug} · {institution.name} — update name and timezone
           </p>
-          <form className="form" onSubmit={saveInstitution}>
-            <label htmlFor="institution-name">Name</label>
-            <input
-              id="institution-name"
-              value={institutionName}
-              disabled={!canManage}
-              onChange={(event) => setInstitutionName(event.target.value)}
-            />
-            <label htmlFor="institution-timezone">Timezone</label>
-            <input
-              id="institution-timezone"
-              value={institutionTimezone}
-              disabled={!canManage}
-              onChange={(event) => setInstitutionTimezone(event.target.value)}
-            />
-            {canManage && <button type="submit">Save institution settings</button>}
+          <form className="mt-4 space-y-4" onSubmit={saveInstitution}>
+            <Input label="Name" value={institutionName} disabled={!canManage} onChange={(event) => setInstitutionName(event.target.value)} />
+            <Input label="Timezone" value={institutionTimezone} disabled={!canManage} onChange={(event) => setInstitutionTimezone(event.target.value)} />
+            {canManage && <Button type="submit">Save institution settings</Button>}
+            {!canManage && <p className="text-xs text-slate-400">You don&apos;t have permission to manage institution settings.</p>}
           </form>
-        </section>
+        </Card>
       )}
 
-      <section className="card">
-        <h2>Departments</h2>
+      <Card className="p-6">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-slate-900">Departments</h2>
+          <Badge tone="neutral">{departments.length} total</Badge>
+        </div>
         {departments.length === 0 ? (
-          <p className="muted">No departments yet.</p>
+          <p className="mt-4 text-sm text-slate-500">No departments yet.</p>
         ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Code</th>
-                <th>Status</th>
-                {canManage && <th>Actions</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {departments.map((department) => (
-                <tr key={department.id}>
-                  <td>{department.name}</td>
-                  <td>{department.code}</td>
-                  <td>
-                    <span className={`badge ${department.status.toLowerCase()}`}>
-                      {department.status}
-                    </span>
-                  </td>
-                  {canManage && department.status === 'ACTIVE' && (
-                    <td>
-                      <button
-                        type="button"
-                        className="danger"
-                        onClick={() => void deactivateDepartment(department)}
-                      >
-                        Deactivate
-                      </button>
-                    </td>
-                  )}
-                  {canManage && department.status !== 'ACTIVE' && (
-                    <td>
-                      <button
-                        type="button"
-                        className="secondary"
-                        onClick={() => void reactivateDepartment(department)}
-                      >
-                        Activate
-                      </button>
-                    </td>
-                  )}
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-left text-xs text-slate-500">
+                  <th className="pb-2 font-medium">Name</th>
+                  <th className="pb-2 font-medium">Code</th>
+                  <th className="pb-2 font-medium">Status</th>
+                  {canManage && <th className="pb-2 font-medium">Actions</th>}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {departments.map((department) => (
+                  <tr key={department.id} className="border-b border-slate-100 last:border-0">
+                    <td className="py-3 font-medium text-slate-900">{department.name}</td>
+                    <td className="py-3 text-slate-600">{department.code}</td>
+                    <td className="py-3">
+                      <Badge tone={department.status === 'ACTIVE' ? 'success' : 'neutral'}>{department.status}</Badge>
+                    </td>
+                    {canManage && department.status === 'ACTIVE' && (
+                      <td className="py-3">
+                        <Button variant="danger" size="sm" onClick={() => void deactivateDepartment(department)}>
+                          Deactivate
+                        </Button>
+                      </td>
+                    )}
+                    {canManage && department.status !== 'ACTIVE' && (
+                      <td className="py-3">
+                        <Button variant="secondary" size="sm" onClick={() => void reactivateDepartment(department)}>
+                          Activate
+                        </Button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
 
         {canManage && (
-          <form className="form inline" onSubmit={createDepartment}>
+          <form className="mt-6 flex flex-wrap gap-2" onSubmit={createDepartment}>
             <input
               placeholder="Department name"
               aria-label="Department name"
               value={newName}
               onChange={(event) => setNewName(event.target.value)}
               required
+              className="h-9 flex-1 min-w-[160px] rounded-lg border border-slate-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1d4ed8]"
             />
             <input
               placeholder="Code (e.g. CSE)"
@@ -290,11 +307,12 @@ export default function AdminPage() {
               value={newCode}
               onChange={(event) => setNewCode(event.target.value)}
               required
+              className="h-9 w-32 rounded-lg border border-slate-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1d4ed8]"
             />
-            <button type="submit">Add department</button>
+            <Button type="submit">Add department</Button>
           </form>
         )}
-      </section>
+      </Card>
     </div>
   );
 }

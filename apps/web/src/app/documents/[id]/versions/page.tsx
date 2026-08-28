@@ -4,6 +4,10 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
+import { Badge } from '../../../../components/ui/badge';
+import { Button } from '../../../../components/ui/button';
+import { Card } from '../../../../components/ui/card';
+import { Skeleton } from '../../../../components/ui/skeleton';
 import { ApiError, apiRequest } from '../../../../lib/api';
 import { getSession } from '../../../../lib/auth';
 
@@ -76,21 +80,29 @@ export default function VersionHistoryPage() {
 
   if (state.phase === 'loading') {
     return (
-      <main>
-        <p>Loading version history…</p>
-      </main>
+      <div className="space-y-4">
+        <Skeleton className="h-5 w-48" />
+        <Skeleton className="h-8 w-2/3" />
+        <Skeleton className="h-48 w-full" />
+      </div>
     );
   }
 
   if (state.phase === 'error') {
     return (
-      <main>
-        <p className="error" role="alert">
+      <div className="space-y-4">
+        <p className="rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700" role="alert">
           {state.message}
         </p>
-        <Link href={`/documents/${params.id}`}>Back to document</Link> ·{' '}
-        <Link href="/search">Back to search</Link>
-      </main>
+        <div className="flex gap-3 text-sm">
+          <Link href={`/documents/${params.id}`} className="font-medium text-[#1d4ed8] hover:underline">
+            Back to document
+          </Link>
+          <Link href="/search" className="font-medium text-slate-600 hover:underline">
+            Search
+          </Link>
+        </div>
+      </div>
     );
   }
 
@@ -98,80 +110,80 @@ export default function VersionHistoryPage() {
   const sorted = [...versions].sort((a, b) => b.version_number - a.version_number);
 
   return (
-    <main>
-      <Link href={`/documents/${params.id}`} className="muted">
-        ← Back to {document.title}
+    <div className="space-y-6">
+      <Link href={`/documents/${params.id}`} className="inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-700">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7}>
+          <path d="M19 12H5M12 19 5 12 12 5" />
+        </svg>
+        Back to {document.title}
       </Link>
 
-      <h1>Version history — {document.title}</h1>
-      <p className="muted">
-        {document.status} · {document.is_current ? 'Current' : 'Not current'} · {versions.length}{' '}
-        version{versions.length !== 1 ? 's' : ''}
-      </p>
-
-      <div className="card">
-        <p className="muted">
-          Source of truth is the current institutional document. Older versions are preserved for
-          audit.
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Version history — {document.title}</h1>
+        <p className="mt-1 flex items-center gap-2 text-sm text-slate-500">
+          <Badge tone={document.is_current ? 'success' : 'neutral'}>{document.status}</Badge>
+          <span>{document.is_current ? 'Current' : 'Not current'}</span>
+          <span>·</span>
+          <span>{versions.length} version{versions.length !== 1 ? 's' : ''}</span>
         </p>
       </div>
+
+      <Card className="bg-slate-50 border-dashed">
+        <p className="text-sm text-slate-600">Source of truth is the current institutional document. Older versions are preserved for audit.</p>
+      </Card>
 
       {versions.length === 0 ? (
-        <div className="card">
-          <p className="muted">No versions found.</p>
-        </div>
+        <Card>
+          <p className="text-sm text-slate-500">No versions found.</p>
+        </Card>
       ) : (
-        <div className="card">
-          <table>
-            <thead>
-              <tr>
-                <th>Version</th>
-                <th>Created</th>
-                <th>Status</th>
-                <th>Current</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sorted.map((v) => (
-                <tr key={v.id}>
-                  <td>
-                    <strong>v{v.version_number}</strong>
-                    <br />
-                    <span className="muted" style={{ fontSize: '0.85rem' }}>
-                      {v.id.slice(0, 8)}
-                    </span>
-                  </td>
-                  <td>{new Date(v.created_at).toLocaleString()}</td>
-                  <td>
-                    {v.is_current ? (
-                      <span className="badge published">Current</span>
-                    ) : v.status ? (
-                      <span className={`badge ${v.status.toLowerCase()}`}>{v.status}</span>
-                    ) : (
-                      <span className="badge archived">Archived</span>
-                    )}
-                  </td>
-                  <td>{v.is_current ? '✓' : ''}</td>
+        <Card className="p-0 overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-left text-xs text-slate-500">
+                  <th className="px-4 py-3 font-medium">Version</th>
+                  <th className="px-4 py-3 font-medium">Created</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
+                  <th className="px-4 py-3 font-medium">Current</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {sorted.map((v) => (
+                  <tr key={v.id} className="border-b border-slate-100 last:border-0">
+                    <td className="px-4 py-3">
+                      <span className="font-semibold text-slate-900">v{v.version_number}</span>
+                      <span className="ml-2 font-mono text-xs text-slate-400">{v.id.slice(0, 8)}</span>
+                    </td>
+                    <td className="px-4 py-3 text-slate-600">{new Date(v.created_at).toLocaleString()}</td>
+                    <td className="px-4 py-3">
+                      {v.is_current ? <Badge tone="success">Current</Badge> : v.status ? <Badge tone="neutral">{v.status}</Badge> : <Badge tone="neutral">Archived</Badge>}
+                    </td>
+                    <td className="px-4 py-3 text-slate-600">{v.is_current ? '✓' : ''}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
       )}
 
-      <div className="card" style={{ background: '#f8fafc', borderColor: '#e2e8f0' }}>
-        <h2 style={{ fontSize: '1rem', marginTop: 0 }}>About versions</h2>
-        <p className="muted" style={{ margin: 0 }}>
-          Each publish creates a new version. Superseded documents remain accessible for audit but
-          are not returned as current in search or RAG. Use supersession to link the current
-          document.
+      <Card className="bg-blue-50/50 border-blue-100">
+        <h2 className="text-sm font-semibold text-slate-900">About versions</h2>
+        <p className="mt-1 text-sm leading-relaxed text-slate-600">
+          Each publish creates a new version. Superseded documents remain accessible for audit but are not returned as current in search or RAG. Use supersession to link the current document.
         </p>
-      </div>
+      </Card>
 
-      <p>
-        <Link href={`/documents/${params.id}`}>Back to document</Link> ·{' '}
-        <Link href="/search">Search</Link>
-      </p>
-    </main>
+      <div className="flex gap-3 text-sm">
+        <Link href={`/documents/${params.id}`} className="font-medium text-[#1d4ed8] hover:underline">
+          Back to document
+        </Link>
+        <span className="text-slate-300">·</span>
+        <Link href="/search" className="font-medium text-slate-600 hover:underline">
+          Search
+        </Link>
+      </div>
+    </div>
   );
 }

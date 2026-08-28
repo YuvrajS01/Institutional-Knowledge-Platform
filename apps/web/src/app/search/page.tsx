@@ -4,6 +4,11 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 
+import { Badge } from '../../components/ui/badge';
+import { Button } from '../../components/ui/button';
+import { Card } from '../../components/ui/card';
+import { EmptyState } from '../../components/ui/empty-state';
+import { ListSkeleton } from '../../components/ui/skeleton';
 import { ApiError, apiEnvelopeRequest } from '../../lib/api';
 import { getSession } from '../../lib/auth';
 
@@ -15,8 +20,6 @@ interface SearchResult {
   match_reasons: string[];
   published_at: string | null;
   is_current: boolean;
-  lexical_score?: number;
-  semantic_score?: number;
 }
 
 interface SearchResponse {
@@ -60,15 +63,13 @@ function SearchContent() {
   const [showAdvanced, setShowAdvanced] = useState(
     Boolean(
       searchParams.get('academic_year') ||
-      searchParams.get('course') ||
-      searchParams.get('semester') ||
-      searchParams.get('tag'),
+        searchParams.get('course') ||
+        searchParams.get('semester') ||
+        searchParams.get('tag'),
     ),
   );
   const [page, setPage] = useState(Number(searchParams.get('page') ?? '1'));
-  const [state, setState] = useState<SearchState>(
-    initialQuery ? { phase: 'loading' } : { phase: 'idle' },
-  );
+  const [state, setState] = useState<SearchState>(initialQuery ? { phase: 'loading' } : { phase: 'idle' });
 
   type SearchOpts = {
     page: number;
@@ -105,13 +106,10 @@ function SearchContent() {
     if (opts.tag) params.set('tag', opts.tag);
 
     try {
-      const full = await apiEnvelopeRequest<SearchResponse, SearchMeta>(
-        `/search?${params.toString()}`,
-        {
-          token: session.accessToken,
-          institutionId: session.institutionId,
-        },
-      );
+      const full = await apiEnvelopeRequest<SearchResponse, SearchMeta>(`/search?${params.toString()}`, {
+        token: session.accessToken,
+        institutionId: session.institutionId,
+      });
       const data = full.data;
       const meta = full.meta ?? { total: data.results.length, latency_ms: 0 };
       if (data.results.length === 0) {
@@ -137,7 +135,6 @@ function SearchContent() {
     }
   }
 
-  // Initial load from URL
   useEffect(() => {
     if (initialQuery) {
       void executeSearch(initialQuery, {
@@ -150,6 +147,7 @@ function SearchContent() {
         tag,
       });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -202,184 +200,157 @@ function SearchContent() {
   }
 
   return (
-    <main>
-      <h1>Search</h1>
-      <p className="muted">
-        Find the authoritative source — even when you only remember the meaning. Or{' '}
-        <Link href="/ask">Ask Institution</Link> for a grounded answer with citations.
-      </p>
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Search</h1>
+        <p className="mt-1 text-sm text-slate-500">
+          Find the authoritative source — even when you only remember the meaning. Or{' '}
+          <Link href="/ask" className="font-medium text-[#1d4ed8] hover:underline">
+            Ask Institution
+          </Link>{' '}
+          for a grounded answer.
+        </p>
+      </div>
 
-      <form className="form" onSubmit={handleSubmit} role="search" aria-label="Document search">
-        <label htmlFor="search-q">Search</label>
-        <input
-          id="search-q"
-          type="search"
-          placeholder="Search anything in your institution…"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          aria-label="Search query"
-        />
+      <Card className="p-5">
+        <form onSubmit={handleSubmit} className="space-y-4" role="search" aria-label="Document search">
+          <div className="flex gap-2">
+            <div className="relative flex-1">
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7}>
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="M20 20 16.5 16.5" />
+                </svg>
+              </span>
+              <input
+                type="search"
+                placeholder="Search anything in your institution…"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                aria-label="Search query"
+                className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-4 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1d4ed8] focus:border-[#1d4ed8]"
+              />
+            </div>
+            <Button type="submit" size="lg" className="h-11 px-6 rounded-xl hidden sm:inline-flex">
+              Search
+            </Button>
+          </div>
 
-        <div className="form inline">
-          <label htmlFor="search-dept" className="muted" style={{ minWidth: 'auto' }}>
-            Department
-          </label>
-          <select
-            id="search-dept"
-            value={departmentId}
-            onChange={(e) => setDepartmentId(e.target.value)}
-            aria-label="Department filter"
-            style={{
-              padding: '0.5rem 0.75rem',
-              border: '1px solid #d1d5db',
-              borderRadius: '0.375rem',
-            }}
-          >
-            <option value="">All departments</option>
-          </select>
-
-          <label htmlFor="search-type" className="muted" style={{ minWidth: 'auto' }}>
-            Type
-          </label>
-          <select
-            id="search-type"
-            value={documentType}
-            onChange={(e) => setDocumentType(e.target.value)}
-            aria-label="Document type filter"
-            style={{
-              padding: '0.5rem 0.75rem',
-              border: '1px solid #d1d5db',
-              borderRadius: '0.375rem',
-            }}
-          >
-            <option value="">All types</option>
-            <option value="NOTICE">Notice</option>
-            <option value="CIRCULAR">Circular</option>
-            <option value="POLICY">Policy</option>
-            <option value="FORM">Form</option>
-            <option value="SCHEDULE">Schedule</option>
-            <option value="REPORT">Report</option>
-            <option value="OTHER">Other</option>
-          </select>
-
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => setShowAdvanced((v) => !v)}
-            aria-expanded={showAdvanced}
-            aria-controls="advanced-filters"
-          >
-            {showAdvanced ? 'Hide filters' : 'More filters'}
-          </button>
-
-          {(departmentId || documentType || academicYear || course || semester || tag) && (
-            <button type="button" className="secondary" onClick={clearFilters}>
-              Clear
-            </button>
-          )}
-        </div>
-
-        {showAdvanced && (
-          <div
-            id="advanced-filters"
-            className="card"
-            style={{ margin: 0, padding: '1rem', background: '#f8fafc' }}
-          >
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-                gap: '0.75rem',
-              }}
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={documentType}
+              onChange={(e) => setDocumentType(e.target.value)}
+              aria-label="Document type filter"
+              className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#1d4ed8]"
             >
-              <div>
-                <label htmlFor="search-year" className="muted" style={{ fontSize: '0.85rem' }}>
-                  Academic year
-                </label>
+              <option value="">All types</option>
+              <option value="NOTICE">Notice</option>
+              <option value="CIRCULAR">Circular</option>
+              <option value="POLICY">Policy</option>
+              <option value="FORM">Form</option>
+              <option value="SCHEDULE">Schedule</option>
+              <option value="REPORT">Report</option>
+              <option value="OTHER">Other</option>
+            </select>
+
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setShowAdvanced((v) => !v)}
+              aria-expanded={showAdvanced}
+              aria-controls="advanced-filters"
+            >
+              {showAdvanced ? 'Hide filters' : 'More filters'}
+            </Button>
+
+            {(departmentId || documentType || academicYear || course || semester || tag) && (
+              <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>
+                Clear
+              </Button>
+            )}
+            <span className="ml-auto hidden text-xs text-slate-400 sm:block">Hybrid lexical + semantic search</span>
+          </div>
+
+          {showAdvanced && (
+            <div id="advanced-filters" className="grid gap-3 rounded-xl bg-slate-50 p-4 border border-slate-100 sm:grid-cols-4">
+              <label className="flex flex-col gap-1.5 text-xs font-medium text-slate-700">
+                Academic year
                 <input
-                  id="search-year"
                   type="text"
                   placeholder="2023-2024"
                   value={academicYear}
                   onChange={(e) => setAcademicYear(e.target.value)}
-                  aria-label="Academic year filter"
-                  style={{ width: '100%', marginTop: '0.25rem' }}
+                  className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1d4ed8]"
                 />
-              </div>
-              <div>
-                <label htmlFor="search-course" className="muted" style={{ fontSize: '0.85rem' }}>
-                  Course
-                </label>
+              </label>
+              <label className="flex flex-col gap-1.5 text-xs font-medium text-slate-700">
+                Course
                 <input
-                  id="search-course"
                   type="text"
                   placeholder="BTECH"
                   value={course}
                   onChange={(e) => setCourse(e.target.value)}
-                  aria-label="Course filter"
-                  style={{ width: '100%', marginTop: '0.25rem' }}
+                  className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1d4ed8]"
                 />
-              </div>
-              <div>
-                <label htmlFor="search-sem" className="muted" style={{ fontSize: '0.85rem' }}>
-                  Semester
-                </label>
+              </label>
+              <label className="flex flex-col gap-1.5 text-xs font-medium text-slate-700">
+                Semester
                 <input
-                  id="search-sem"
                   type="number"
                   min={1}
                   max={12}
                   placeholder="3"
                   value={semester}
                   onChange={(e) => setSemester(e.target.value)}
-                  aria-label="Semester filter"
-                  style={{ width: '100%', marginTop: '0.25rem' }}
+                  className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1d4ed8]"
                 />
-              </div>
-              <div>
-                <label htmlFor="search-tag" className="muted" style={{ fontSize: '0.85rem' }}>
-                  Tag
-                </label>
+              </label>
+              <label className="flex flex-col gap-1.5 text-xs font-medium text-slate-700">
+                Tag
                 <input
-                  id="search-tag"
                   type="text"
                   placeholder="examination"
                   value={tag}
                   onChange={(e) => setTag(e.target.value)}
-                  aria-label="Tag filter"
-                  style={{ width: '100%', marginTop: '0.25rem' }}
+                  className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1d4ed8]"
                 />
-              </div>
+              </label>
             </div>
-          </div>
-        )}
+          )}
 
-        <button type="submit">Search</button>
-      </form>
+          <Button type="submit" className="w-full sm:hidden">
+            Search
+          </Button>
+        </form>
+      </Card>
 
       {state.phase === 'idle' && (
-        <div className="card">
-          <p className="muted">Try asking:</p>
-          <ul className="muted">
-            <li>When is exam form submission?</li>
-            <li>Find the hostel fee notice</li>
-            <li>notice about late fee for forms</li>
+        <Card className="border-dashed bg-slate-50/50">
+          <p className="text-sm font-medium text-slate-700">Try asking:</p>
+          <ul className="mt-2 space-y-1.5 text-sm text-slate-500">
+            <li className="flex items-center gap-2">
+              <span className="h-1.5 w-1.5 rounded-full bg-slate-300" /> When is exam form submission?
+            </li>
+            <li className="flex items-center gap-2">
+              <span className="h-1.5 w-1.5 rounded-full bg-slate-300" /> Find the hostel fee notice
+            </li>
+            <li className="flex items-center gap-2">
+              <span className="h-1.5 w-1.5 rounded-full bg-slate-300" /> notice about late fee for forms
+            </li>
           </ul>
-        </div>
+        </Card>
       )}
 
-      {state.phase === 'loading' && (
-        <div className="card" aria-busy="true" aria-live="polite">
-          <p>Searching…</p>
-          <div className="muted">Looking for the authoritative source.</div>
-        </div>
-      )}
+      {state.phase === 'loading' && <ListSkeleton count={3} />}
 
       {state.phase === 'error' && (
-        <div className="card" role="alert">
-          <p className="error">{state.message}</p>
-          <button
-            type="button"
+        <Card role="alert" className="border-red-200 bg-red-50">
+          <p className="text-sm font-medium text-red-700">{state.message}</p>
+          <Button
+            variant="secondary"
+            size="sm"
+            className="mt-3"
             onClick={() =>
               void executeSearch(query || initialQuery, {
                 page,
@@ -393,24 +364,25 @@ function SearchContent() {
             }
           >
             Retry
-          </button>
-        </div>
+          </Button>
+        </Card>
       )}
 
       {state.phase === 'empty' && (
-        <div className="card">
-          <h2>We couldn&apos;t find an official document matching that search.</h2>
-          <p className="muted">Suggestions:</p>
-          <ul className="muted">
+        <Card>
+          <h2 className="text-sm font-semibold text-slate-900">We couldn&apos;t find an official document matching that search.</h2>
+          <p className="mt-1 text-sm text-slate-500">Suggestions:</p>
+          <ul className="mt-2 list-disc pl-5 text-sm text-slate-500 space-y-1">
             <li>Try fewer words.</li>
             <li>Remove date terms.</li>
             <li>Search by department.</li>
             <li>Try a broader phrase.</li>
           </ul>
-          <p className="muted">Query: “{state.query}”</p>
-          <button
-            type="button"
-            className="secondary"
+          <p className="mt-3 text-xs text-slate-400">Query: “{state.query}”</p>
+          <Button
+            variant="secondary"
+            size="sm"
+            className="mt-4"
             onClick={async () => {
               const session = getSession();
               if (!session) return;
@@ -428,59 +400,53 @@ function SearchContent() {
             }}
           >
             Save as unresolved for admin review
-          </button>
-        </div>
+          </Button>
+        </Card>
       )}
 
       {state.phase === 'success' && (
         <>
-          <div className="section-head">
-            <p className="muted">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+            <span>
               {state.meta.total} results · {state.meta.latency_ms} ms
-            </p>
-            <span className="muted">
-              {state.facets.departments.length > 0 && `Depts: ${state.facets.departments.length}`}
-              {state.facets.departments.length > 0 &&
-                state.facets.document_types &&
-                state.facets.document_types.length > 0 &&
-                ' · '}
-              {state.facets.document_types && state.facets.document_types.length > 0
-                ? `Types: ${state.facets.document_types.map((t) => `${t.type}(${t.count})`).join(', ')}`
-                : ''}
+            </span>
+            <span className="flex items-center gap-2">
+              {state.facets.departments.length > 0 && <span>Depts: {state.facets.departments.length}</span>}
+              {state.facets.document_types && state.facets.document_types.length > 0 && (
+                <span>Types: {state.facets.document_types.map((t) => `${t.type}(${t.count})`).join(', ')}</span>
+              )}
             </span>
           </div>
 
-          <div style={{ display: 'grid', gap: '1rem' }}>
+          <div className="grid gap-3">
             {state.results.map((result) => (
-              <article key={result.document_id} className="card" style={{ margin: 0 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
-                  <h2 style={{ margin: 0, fontSize: '1.1rem' }}>
+              <article key={result.document_id} className="group rounded-xl border border-slate-200 bg-white p-5 hover:border-slate-300 hover:shadow-soft transition-all">
+                <div className="flex items-start justify-between gap-3">
+                  <h2 className="text-[15px] font-semibold leading-snug text-slate-900 group-hover:text-[#1d4ed8]">
                     <Link href={`/documents/${result.document_id}`}>{result.title}</Link>
                   </h2>
-                  <span className={`badge ${result.is_current ? 'published' : 'archived'}`}>
+                  <Badge tone={result.is_current ? 'success' : 'neutral'} className="shrink-0">
                     {result.is_current ? 'Current' : 'Not current'}
-                  </span>
+                  </Badge>
                 </div>
-                <p className="muted" style={{ fontSize: '0.85rem' }}>
-                  {result.published_at
-                    ? new Date(result.published_at).toLocaleDateString()
-                    : 'Unpublished'}{' '}
-                  · Score {result.score.toFixed(3)}
+                <p className="mt-1.5 text-xs text-slate-500">
+                  {result.published_at ? new Date(result.published_at).toLocaleDateString() : 'Unpublished'} · Score {result.score.toFixed(3)}
                   {result.match_reasons.length > 0 && ` · ${result.match_reasons.join(', ')}`}
                 </p>
-                {result.summary && <p>{result.summary}</p>}
-                <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem' }}>
-                  <Link href={`/documents/${result.document_id}`} className="button">
+                {result.summary && <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-slate-600">{result.summary}</p>}
+                <div className="mt-3 flex gap-2">
+                  <Link
+                    href={`/documents/${result.document_id}`}
+                    className="inline-flex h-8 items-center justify-center rounded-lg bg-slate-900 px-3.5 text-xs font-medium text-white hover:bg-slate-800"
+                  >
                     Open
                   </Link>
                   <button
                     type="button"
-                    className="secondary"
+                    className="inline-flex h-8 items-center justify-center rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                     onClick={async () => {
                       try {
-                        await navigator.clipboard.writeText(
-                          `${window.location.origin}/documents/${result.document_id}`,
-                        );
+                        await navigator.clipboard.writeText(`${window.location.origin}/documents/${result.document_id}`);
                       } catch {
                         // ignore
                       }
@@ -493,22 +459,18 @@ function SearchContent() {
             ))}
           </div>
 
-          <div className="pagination">
-            <button type="button" disabled={page <= 1} onClick={() => handlePageChange(page - 1)}>
+          <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3">
+            <Button variant="secondary" size="sm" disabled={page <= 1} onClick={() => handlePageChange(page - 1)}>
               Previous
-            </button>
-            <span className="muted">Page {page}</span>
-            <button
-              type="button"
-              disabled={state.results.length < 20}
-              onClick={() => handlePageChange(page + 1)}
-            >
+            </Button>
+            <span className="text-sm text-slate-600">Page {page}</span>
+            <Button variant="secondary" size="sm" disabled={state.results.length < 20} onClick={() => handlePageChange(page + 1)}>
               Next
-            </button>
+            </Button>
           </div>
         </>
       )}
-    </main>
+    </div>
   );
 }
 
@@ -516,9 +478,9 @@ export default function SearchPage() {
   return (
     <Suspense
       fallback={
-        <main>
-          <p>Loading search…</p>
-        </main>
+        <div className="space-y-4">
+          <ListSkeleton count={3} />
+        </div>
       }
     >
       <SearchContent />

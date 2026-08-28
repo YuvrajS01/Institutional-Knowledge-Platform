@@ -4,6 +4,11 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 
+import { Badge } from '../../components/ui/badge';
+import { Button } from '../../components/ui/button';
+import { Card } from '../../components/ui/card';
+import { EmptyState } from '../../components/ui/empty-state';
+import { ListSkeleton } from '../../components/ui/skeleton';
 import { ApiError, apiEnvelopeRequest } from '../../lib/api';
 import { clearSession, getSession } from '../../lib/auth';
 
@@ -44,10 +49,10 @@ export default function ImportantDatesPage() {
       const query = new URLSearchParams({ page: String(nextPage), limit: '20' });
       if (nextFrom) query.set('from', nextFrom);
       if (nextTo) query.set('to', nextTo);
-      const result = await apiEnvelopeRequest<ImportantDate[], { total: number }>(
-        `/dates?${query.toString()}`,
-        { token: session.accessToken, institutionId: session.institutionId },
-      );
+      const result = await apiEnvelopeRequest<ImportantDate[], { total: number }>(`/dates?${query.toString()}`, {
+        token: session.accessToken,
+        institutionId: session.institutionId,
+      });
       setDates(result.data);
       setTotal(result.meta?.total ?? result.data.length);
     },
@@ -87,101 +92,134 @@ export default function ImportantDatesPage() {
 
   if (state.phase === 'loading') {
     return (
-      <main>
-        <p>Loading important dates…</p>
-      </main>
+      <div className="space-y-4">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Important dates</h1>
+        <ListSkeleton count={4} />
+      </div>
     );
   }
 
   if (state.phase === 'error') {
     return (
-      <main>
-        <p className="error" role="alert">
+      <div className="space-y-4">
+        <p className="rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700" role="alert">
           {state.message}
         </p>
-        <Link href="/search">Back to search</Link>
-      </main>
+        <Link href="/search" className="text-sm font-medium text-[#1d4ed8] hover:underline">
+          Back to search
+        </Link>
+      </div>
     );
   }
 
   return (
-    <main>
-      <Link href="/search" className="muted">
-        ← Back to search
-      </Link>
-      <h1>Important dates</h1>
-      <p className="muted">Deadlines, exams and events extracted from published documents.</p>
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Important dates</h1>
+        <p className="mt-1 text-sm text-slate-500">Deadlines, exams and events extracted from published documents.</p>
+      </div>
 
-      <form className="form inline" onSubmit={applyFilters} style={{ marginTop: '1rem' }}>
-        <label htmlFor="dates-from" className="sr-only">
-          From
-        </label>
-        <input id="dates-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From date" />
-        <label htmlFor="dates-to" className="sr-only">
-          To
-        </label>
-        <input id="dates-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} aria-label="To date" />
-        <button type="submit">Filter</button>
-        <button
-          type="button"
-          className="secondary"
-          onClick={() => {
-            setFrom('');
-            setTo('');
-            setPage(1);
-            void fetchDates(1, '', '');
-          }}
-        >
-          Clear
-        </button>
-      </form>
-
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
+      <Card className="p-4">
+        <form className="flex flex-wrap items-end gap-3" onSubmit={applyFilters}>
+          <label className="flex flex-col gap-1.5 text-xs font-medium text-slate-700">
+            From
+            <input
+              type="date"
+              value={from}
+              onChange={(e) => setFrom(e.target.value)}
+              aria-label="From date"
+              className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1d4ed8]"
+            />
+          </label>
+          <label className="flex flex-col gap-1.5 text-xs font-medium text-slate-700">
+            To
+            <input
+              type="date"
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+              aria-label="To date"
+              className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1d4ed8]"
+            />
+          </label>
+          <Button type="submit" size="sm">
+            Filter
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setFrom('');
+              setTo('');
+              setPage(1);
+              void fetchDates(1, '', '');
+            }}
+          >
+            Clear
+          </Button>
+        </form>
+        {error && (
+          <p className="mt-3 rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-sm text-red-700" role="alert">
+            {error}
+          </p>
+        )}
+      </Card>
 
       {dates.length === 0 ? (
-        <div className="card" style={{ marginTop: '1rem' }}>
-          <p className="muted">No important dates found. When documents with deadlines are published, they will appear here.</p>
-          <p className="muted" style={{ fontSize: '0.9rem' }}>
-            Try adjusting the date filters or check the documents list.
-          </p>
-        </div>
+        <EmptyState
+          title="No important dates found"
+          description="When documents with deadlines are published, they will appear here. Try adjusting the date filters."
+          icon={
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7}>
+              <rect x="3" y="4" width="18" height="16" rx="2" />
+              <path d="M16 2v4M8 2v4M3 10h18" />
+            </svg>
+          }
+        />
       ) : (
-        <div style={{ marginTop: '1rem', display: 'grid', gap: '1rem' }}>
+        <div className="grid gap-3">
           {dates.map((d) => (
-            <div key={d.id} className="card">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                <div>
-                  <h3 style={{ margin: 0 }}>{d.title}</h3>
-                  <p className="muted" style={{ margin: '0.25rem 0' }}>
-                    {new Date(d.date).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}{' '}
-                    {d.type && <span className={`badge ${d.type.toLowerCase()}`}>{d.type}</span>}{' '}
-                    {d.label && <span className="badge">{d.label}</span>}
-                  </p>
-                  {d.context && <p style={{ margin: '0.5rem 0', fontStyle: 'italic' }}>&ldquo;{d.context}&rdquo;</p>}
-                  <p className="muted" style={{ fontSize: '0.85rem' }}>
-                    Raw: {d.raw} · Source:{' '}
-                    <Link href={`/documents/${d.source_document_id}`} className="secondary-link">
-                      {d.source_document_title}
-                    </Link>
-                  </p>
+            <Card key={d.id} className="p-5 hover:shadow-soft transition-shadow">
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex gap-4">
+                  <div className="hidden sm:flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-xl bg-[#1d4ed8] text-white">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider opacity-80">
+                      {new Date(d.date).toLocaleDateString(undefined, { month: 'short' })}
+                    </span>
+                    <span className="text-xl font-bold leading-none">{new Date(d.date).getDate()}</span>
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-900">{d.title}</h3>
+                    <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                      <span>{new Date(d.date).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</span>
+                      {d.type && <Badge tone="neutral">{d.type}</Badge>}
+                      {d.label && <Badge tone="default">{d.label}</Badge>}
+                    </p>
+                    {d.context && <p className="mt-2 rounded-lg bg-slate-50 border border-slate-100 px-3 py-2 text-xs italic text-slate-600">&ldquo;{d.context}&rdquo;</p>}
+                    <p className="mt-2 text-xs text-slate-500">
+                      Source:{' '}
+                      <Link href={`/documents/${d.source_document_id}`} className="font-medium text-[#1d4ed8] hover:underline">
+                        {d.source_document_title}
+                      </Link>
+                    </p>
+                  </div>
                 </div>
-                <Link href={`/documents/${d.source_document_id}`} className="button" style={{ whiteSpace: 'nowrap' }}>
-                  Open source
+                <Link
+                  href={`/documents/${d.source_document_id}`}
+                  className="hidden sm:inline-flex h-8 shrink-0 items-center justify-center rounded-lg bg-slate-900 px-3 text-xs font-medium text-white hover:bg-slate-800"
+                >
+                  Open
                 </Link>
               </div>
-            </div>
+            </Card>
           ))}
         </div>
       )}
 
-      <div className="pagination" style={{ marginTop: '1rem' }}>
-        <button
-          type="button"
-          className="secondary"
+      <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3">
+        <Button
+          variant="secondary"
+          size="sm"
           disabled={page <= 1}
           onClick={() => {
             setPage(page - 1);
@@ -189,13 +227,13 @@ export default function ImportantDatesPage() {
           }}
         >
           Previous
-        </button>
-        <span>
-          Page {page} of {totalPages} ({total} total)
+        </Button>
+        <span className="text-sm text-slate-600">
+          Page {page} of {totalPages} · {total} total
         </span>
-        <button
-          type="button"
-          className="secondary"
+        <Button
+          variant="secondary"
+          size="sm"
           disabled={page >= totalPages}
           onClick={() => {
             setPage(page + 1);
@@ -203,8 +241,8 @@ export default function ImportantDatesPage() {
           }}
         >
           Next
-        </button>
+        </Button>
       </div>
-    </main>
+    </div>
   );
 }
