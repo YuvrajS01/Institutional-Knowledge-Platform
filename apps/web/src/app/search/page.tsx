@@ -7,7 +7,6 @@ import { Suspense, useEffect, useState } from 'react';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
 import { Card } from '../../components/ui/card';
-import { EmptyState } from '../../components/ui/empty-state';
 import { ListSkeleton } from '../../components/ui/skeleton';
 import { ApiError, apiEnvelopeRequest } from '../../lib/api';
 import { getSession } from '../../lib/auth';
@@ -147,7 +146,6 @@ function SearchContent() {
         tag,
       });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {

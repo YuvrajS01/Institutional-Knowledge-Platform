@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 
-import { getSession as getStoredSession, clearSession as clearStored, setSession as setStored, type Session } from './auth';
+import { getSession as getStoredSession, clearSession as clearStored, type Session } from './auth';
 import { apiRequest } from './api';
 
 interface Me {
