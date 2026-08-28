@@ -5,6 +5,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 
+import { StatusBadge } from '../../../components/ui/badge';
+import { Button } from '../../../components/ui/button';
+import { Card } from '../../../components/ui/card';
 import { ApiError, apiEnvelopeRequest, apiRequest } from '../../../lib/api';
 import { clearSession, getSession } from '../../../lib/auth';
 
@@ -82,8 +85,7 @@ export default function AdminDocumentsPage() {
         }
         setState({
           phase: 'error',
-          message:
-            requestError instanceof Error ? requestError.message : 'Failed to load documents.',
+          message: requestError instanceof Error ? requestError.message : 'Failed to load documents.',
         });
       });
   }, [router, refresh]);
@@ -119,47 +121,60 @@ export default function AdminDocumentsPage() {
   const totalPages = Math.max(1, Math.ceil(total / PAGE_LIMIT));
 
   if (state.phase === 'loading') {
-    return <p>Loading documents…</p>;
+    return (
+      <div className="space-y-4">
+        <div className="h-6 w-32 animate-pulse rounded bg-slate-100" />
+        <Card className="p-6">
+          <div className="h-48 animate-pulse rounded bg-slate-50" />
+        </Card>
+      </div>
+    );
   }
   if (state.phase === 'error') {
     return (
-      <p className="error" role="alert">
+      <p className="rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700" role="alert">
         {state.message}
       </p>
     );
   }
 
   return (
-    <div>
+    <div className="space-y-4">
       {notice && (
-        <p className="notice" role="status">
+        <p className="rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-700" role="status">
           {notice}
         </p>
       )}
       {error && (
-        <p className="error" role="alert">
+        <p className="rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700" role="alert">
           {error}
         </p>
       )}
 
-      <section className="card">
-        <div className="section-head">
-          <h2>Documents</h2>
-          <Link href="/admin/documents/upload" className="button">
+      <Card className="p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">Documents</h2>
+            <p className="text-xs text-slate-500">{total} total · lifecycle-aware · current version wins</p>
+          </div>
+          <Link href="/admin/documents/upload" className="inline-flex h-9 items-center justify-center rounded-lg bg-[#1d4ed8] px-4 text-sm font-medium text-white hover:bg-[#1e40af]">
             Upload document
           </Link>
         </div>
-        <form className="form inline" onSubmit={applyFilters}>
+
+        <form className="mt-4 flex flex-wrap gap-2" onSubmit={applyFilters}>
           <input
             placeholder="Search title…"
             aria-label="Search documents"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
+            className="h-9 flex-1 min-w-[180px] rounded-lg border border-slate-200 bg-white px-3 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1d4ed8]"
           />
           <select
             aria-label="Filter by status"
             value={statusFilter}
             onChange={(event) => setStatusFilter(event.target.value)}
+            className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1d4ed8]"
           >
             <option value="">All statuses</option>
             <option value="DRAFT">Draft</option>
@@ -169,104 +184,92 @@ export default function AdminDocumentsPage() {
             <option value="ARCHIVED">Archived</option>
             <option value="SUPERSEDED">Superseded</option>
           </select>
-          <button type="submit">Apply</button>
+          <Button type="submit" size="sm">
+            Apply
+          </Button>
         </form>
 
         {documents.length === 0 ? (
-          <p className="muted">No documents found.</p>
+          <div className="mt-6 rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-6 py-10 text-center">
+            <p className="text-sm font-medium text-slate-600">No documents found.</p>
+            <p className="mt-1 text-xs text-slate-500">Upload a PDF to get started.</p>
+            <Link href="/admin/documents/upload" className="mt-3 inline-flex text-xs font-medium text-[#1d4ed8] hover:underline">
+              Upload now →
+            </Link>
+          </div>
         ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Title</th>
-                <th>Type</th>
-                <th>Department</th>
-                <th>Status</th>
-                <th>Published</th>
-                {canEdit && <th>Actions</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {documents.map((document) => (
-                <tr key={document.id}>
-                  <td>{document.title}</td>
-                  <td>{document.document_type}</td>
-                  <td>{document.department?.name ?? '—'}</td>
-                  <td>
-                    <span className={`badge ${document.status.toLowerCase()}`}>
-                      {document.status}
-                    </span>
-                  </td>
-                  <td>
-                    {document.published_at
-                      ? new Date(document.published_at).toLocaleDateString()
-                      : '—'}
-                  </td>
-                  {canEdit && (
-                    <td>
-                      {document.status === 'DRAFT' && (
-                        <button
-                          type="button"
-                          onClick={() => void runAction('submit-review', document)}
-                        >
-                          Submit
-                        </button>
-                      )}
-                      {document.status === 'IN_REVIEW' && canApprove && (
-                        <button type="button" onClick={() => void runAction('approve', document)}>
-                          Approve
-                        </button>
-                      )}
-                      {document.status === 'APPROVED' && canPublish && (
-                        <button type="button" onClick={() => void runAction('publish', document)}>
-                          Publish
-                        </button>
-                      )}
-                      {document.status === 'PUBLISHED' && canPublish && (
-                        <button
-                          type="button"
-                          className="danger"
-                          onClick={() => void runAction('archive', document)}
-                        >
-                          Archive
-                        </button>
-                      )}
-                    </td>
-                  )}
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-left text-xs text-slate-500">
+                  <th className="pb-2 font-medium">Title</th>
+                  <th className="pb-2 font-medium">Type</th>
+                  <th className="pb-2 font-medium">Department</th>
+                  <th className="pb-2 font-medium">Status</th>
+                  <th className="pb-2 font-medium">Published</th>
+                  {canEdit && <th className="pb-2 font-medium">Actions</th>}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {documents.map((document) => (
+                  <tr key={document.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/50">
+                    <td className="py-3">
+                      <Link href={`/documents/${document.id}`} className="font-medium text-slate-900 hover:text-[#1d4ed8] hover:underline">
+                        {document.title}
+                      </Link>
+                      {document.summary && <p className="max-w-[320px] truncate text-xs text-slate-500">{document.summary}</p>}
+                    </td>
+                    <td className="py-3 text-slate-600">{document.document_type}</td>
+                    <td className="py-3 text-slate-600">{document.department?.name ?? '—'}</td>
+                    <td className="py-3">
+                      <StatusBadge status={document.status} />
+                    </td>
+                    <td className="py-3 text-slate-600">{document.published_at ? new Date(document.published_at).toLocaleDateString() : '—'}</td>
+                    {canEdit && (
+                      <td className="py-3">
+                        <div className="flex gap-1.5">
+                          {document.status === 'DRAFT' && (
+                            <Button size="sm" onClick={() => void runAction('submit-review', document)}>
+                              Submit
+                            </Button>
+                          )}
+                          {document.status === 'IN_REVIEW' && canApprove && (
+                            <Button size="sm" onClick={() => void runAction('approve', document)}>
+                              Approve
+                            </Button>
+                          )}
+                          {document.status === 'APPROVED' && canPublish && (
+                            <Button size="sm" onClick={() => void runAction('publish', document)}>
+                              Publish
+                            </Button>
+                          )}
+                          {document.status === 'PUBLISHED' && canPublish && (
+                            <Button variant="danger" size="sm" onClick={() => void runAction('archive', document)}>
+                              Archive
+                            </Button>
+                          )}
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
 
-        <div className="pagination">
-          <button
-            type="button"
-            className="secondary"
-            disabled={page <= 1}
-            onClick={() => {
-              setPage(page - 1);
-              void refresh(page - 1, search, statusFilter);
-            }}
-          >
+        <div className="mt-4 flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3">
+          <Button variant="secondary" size="sm" disabled={page <= 1} onClick={() => { setPage(page - 1); void refresh(page - 1, search, statusFilter); }}>
             Previous
-          </button>
-          <span>
+          </Button>
+          <span className="text-sm text-slate-600">
             Page {page} of {totalPages}
           </span>
-          <button
-            type="button"
-            className="secondary"
-            disabled={page >= totalPages}
-            onClick={() => {
-              setPage(page + 1);
-              void refresh(page + 1, search, statusFilter);
-            }}
-          >
+          <Button variant="secondary" size="sm" disabled={page >= totalPages} onClick={() => { setPage(page + 1); void refresh(page + 1, search, statusFilter); }}>
             Next
-          </button>
+          </Button>
         </div>
-      </section>
+      </Card>
     </div>
   );
 }
