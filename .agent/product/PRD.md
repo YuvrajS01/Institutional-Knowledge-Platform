@@ -1,6 +1,6 @@
-# Institutional Knowledge Platform — Product Requirements Document
+# Paripatra — Product Requirements Document
 
-**Product:** Institutional Knowledge Platform (working title)  
+**Product:** Paripatra  
 **Document:** Product Requirements Document  
 **Version:** 1.0  
 **Status:** Draft for MVP  
@@ -11,7 +11,7 @@
 
 ## 1. Product Summary
 
-The Institutional Knowledge Platform is a centralized, searchable system for organizational notices, circulars, PDFs, policies, forms, schedules, reports, and other official documents.
+Paripatra is a centralized, searchable system for organizational notices, circulars, PDFs, policies, forms, schedules, reports, and other official documents.
 
 The initial product wedge is college notice/document management. The platform replaces fragmented information distribution across notice boards, WhatsApp groups, Telegram channels, websites, email, shared drives, and scattered PDFs with a single institutional source of truth.
 

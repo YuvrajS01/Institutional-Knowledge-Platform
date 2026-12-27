@@ -13,7 +13,7 @@ Follow `.agent/engineering/GIT_WORKFLOW.md`, `.agent/engineering/DEFINITION_OF_D
 
 `.agent/` is source-controlled project documentation and must not be ignored by Git.
 
-Working title: **Institutional Knowledge Platform**. The commercial brand is intentionally deferred until MVP validation.
+Product name: **Paripatra** (formerly Institutional Knowledge Platform). Technical identifiers such as `@ikp/*` stay brand-neutral.
 
 
 Git policy: follow `.agent/engineering/GIT_WORKFLOW.md`. Use task branches and pull requests; do not work directly on `main`.

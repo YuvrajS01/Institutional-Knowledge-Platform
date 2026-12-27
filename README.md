@@ -1,9 +1,9 @@
-# Institutional Knowledge Platform
+# Paripatra
 
 A search-first institutional document and knowledge platform for organizations such as colleges and universities.
 
-> **Working title:** Institutional Knowledge Platform
-> The commercial product name is intentionally deferred until MVP validation.
+> *Paripatra* (परिपत्र) is the Hindi word for an official circular. The project was called
+> "Institutional Knowledge Platform" until December 2026.
 
 ## Repository Structure
 
@@ -111,7 +111,7 @@ INSTRUCTIONS.md
 
 ## Product Naming
 
-The current product name is a working title. Keep technical identifiers, package names, APIs, infrastructure resources and storage keys brand-neutral so the commercial name can change after MVP validation.
+The product is called Paripatra. In the web app the name lives only in `apps/web/src/lib/brand.ts`. Technical identifiers stay brand-neutral: the `@ikp/*` packages, API paths, database, queue and storage names do not use the product name, and changing them would cut existing installations off from their data.
 
 ## Switching AI Coding Models
 

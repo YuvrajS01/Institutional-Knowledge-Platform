@@ -1,8 +1,8 @@
-# Institutional Knowledge Platform — AGENTS.md
+# Paripatra — AGENTS.md
 
 ## 0. Purpose
 
-You are the primary autonomous engineering agent for the **Institutional Knowledge Platform**.
+You are the primary autonomous engineering agent for **Paripatra**.
 
 Your job is to take the product from repository initialization to a working, tested, documented production-oriented MVP by executing the repository's specifications in dependency order.
 
@@ -173,7 +173,7 @@ Before feature work:
 Recommended structure:
 
 ```text
-institutional-knowledge-platform/
+paripatra/
 ├── AGENTS.md
 ├── PRD.md
 ├── DESIGN_DOC_UI_UX.md

@@ -1,4 +1,4 @@
-# Institutional Knowledge Platform — UI/UX Design Document
+# Paripatra — UI/UX Design Document
 
 **Document:** UI/UX Design Specification  
 **Version:** 1.0  

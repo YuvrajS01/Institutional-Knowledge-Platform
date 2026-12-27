@@ -1,4 +1,4 @@
-# Institutional Knowledge Platform — AI & LLM Architecture
+# Paripatra — AI & LLM Architecture
 
 **Document:** AI/LLM Architecture Specification  
 **Version:** 1.0  
@@ -9,7 +9,7 @@
 
 ## 1. Purpose
 
-This document defines the AI architecture for the Institutional Knowledge Platform, including:
+This document defines the AI architecture for Paripatra, including:
 
 - OCR
 - Document understanding

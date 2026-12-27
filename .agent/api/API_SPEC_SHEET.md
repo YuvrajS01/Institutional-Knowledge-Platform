@@ -1,4 +1,4 @@
-# Institutional Knowledge Platform — API Specification Sheet
+# Paripatra — API Specification Sheet
 
 **Document:** API Spec Sheet  
 **Version:** 1.0  

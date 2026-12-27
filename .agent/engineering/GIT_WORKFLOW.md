@@ -1,6 +1,6 @@
 # Git Workflow for Autonomous Agents
 
-**Project:** Institutional Knowledge Platform  
+**Project:** Paripatra  
 **Purpose:** Safe, auditable Git workflow for autonomous and human-assisted development  
 **Status:** Required engineering policy  
 **Version:** 1.1
