@@ -1,26 +1,30 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 
-import { PageShell } from '../components/layout/app-shell';
+import '@fontsource-variable/anek-latin/wdth.css';
+import '@fontsource-variable/anek-devanagari/wdth.css';
+
+import { AppShell } from '../components/layout/app-shell';
+import { ToastProvider } from '../components/ui/toast';
 import { AuthProvider } from '../lib/auth-context';
+import { PRODUCT_NAME } from '../lib/brand';
 
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Institutional Knowledge Platform',
-  description:
-    'A search-first institutional document and knowledge platform. Find the authoritative source in seconds.',
+  title: PRODUCT_NAME,
+  description: 'Find official notices, circulars, deadlines and policies from your institution.',
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+export const viewport: Viewport = { themeColor: '#17493b' };
+
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
       <body>
         <AuthProvider>
-          <PageShell>{children}</PageShell>
+          <ToastProvider>
+            <AppShell>{children}</AppShell>
+          </ToastProvider>
         </AuthProvider>
       </body>
     </html>

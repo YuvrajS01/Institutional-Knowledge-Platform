@@ -1,264 +1,302 @@
 'use client';
 
+import type { Capability } from '@ikp/shared';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-import { getSession, clearSession } from '../../lib/auth';
+import { authedEnvelope } from '../../lib/api';
+import { useAuth } from '../../lib/auth-context';
+import { PRODUCT_NAME } from '../../lib/brand';
+import { ROLE_LABELS } from '../../lib/format';
+import { Icon, type IconName } from '../ui/icons';
 
-const NAV = [
-  { href: '/', label: 'Home', icon: HomeIcon },
-  { href: '/search', label: 'Search', icon: SearchIcon },
-  { href: '/ask', label: 'Ask', icon: SparkIcon },
-  { href: '/dates', label: 'Dates', icon: CalendarIcon },
-  { href: '/bookmarks', label: 'Saved', icon: BookmarkIcon },
+const NAV: { href: string; label: string; icon: IconName; mobile?: boolean }[] = [
+  { href: '/', label: 'Home', icon: 'home', mobile: true },
+  { href: '/search', label: 'Search', icon: 'search', mobile: true },
+  { href: '/ask', label: 'Ask', icon: 'ask', mobile: true },
+  { href: '/documents', label: 'Documents', icon: 'library' },
+  { href: '/dates', label: 'Dates', icon: 'dates', mobile: true },
+  { href: '/bookmarks', label: 'Saved', icon: 'saved', mobile: true },
 ];
 
-const ADMIN_NAV = [
-  { href: '/admin', label: 'Overview' },
-  { href: '/admin/documents', label: 'Documents' },
-  { href: '/admin/documents/upload', label: 'Upload' },
-  { href: '/admin/documents/review-queue', label: 'Review' },
+const ADMIN_NAV: { href: string; label: string; capability: Capability }[] = [
+  { href: '/admin', label: 'Overview', capability: 'document.create' },
+  { href: '/admin/documents', label: 'Manage documents', capability: 'document.create' },
+  { href: '/admin/documents/review-queue', label: 'Review queue', capability: 'document.approve' },
+  { href: '/admin/searches', label: 'Search gaps', capability: 'analytics.read' },
+  { href: '/admin/audit', label: 'Activity log', capability: 'audit.read' },
+  { href: '/admin/settings', label: 'Settings', capability: 'departments.manage' },
 ];
 
-function HomeIcon(props: React.SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} {...props}>
-      <path d="M3 9.5 12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-5H9v5H4a1 1 0 0 1-1-1V9.5Z" />
-    </svg>
-  );
-}
-function SearchIcon(props: React.SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} {...props}>
-      <circle cx="11" cy="11" r="7" />
-      <path d="M20 20 16.5 16.5" />
-    </svg>
-  );
-}
-function SparkIcon(props: React.SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} {...props}>
-      <path d="M12 3 13.5 8.5 19 10l-5.5 1.5L12 17l-1.5-5.5L5 10l5.5-1.5L12 3Z" />
-      <path d="M19 14 19.7 15.8 21.5 16.5 19.7 17.2 19 19l-.7-1.8L16.5 16.5 18.3 15.8 19 14Z" />
-      <path d="M5 14 5.7 15.8 7.5 16.5 5.7 17.2 5 19l-.7-1.8L2.5 16.5 4.3 15.8 5 14Z" />
-    </svg>
-  );
-}
-function CalendarIcon(props: React.SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} {...props}>
-      <rect x="3" y="4" width="18" height="16" rx="2" />
-      <path d="M16 2v4M8 2v4M3 10h18" />
-    </svg>
-  );
-}
-function BookmarkIcon(props: React.SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} {...props}>
-      <path d="M6 4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16l-6-3-6 3V4Z" />
-    </svg>
-  );
-}
-function BellIcon(props: React.SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} {...props}>
-      <path d="M6 9a6 6 0 0 1 12 0c0 7-6 9-6 9s-6-2-6-9" />
-      <path d="M10.5 19a1.5 1.5 0 0 0 3 0" />
-    </svg>
-  );
+function activeHref(pathname: string, hrefs: string[]): string | undefined {
+  return hrefs
+    .filter((href) => pathname === href || (href !== '/' && pathname.startsWith(`${href}/`)))
+    .sort((a, b) => b.length - a.length)[0];
 }
 
-export function Header() {
-  const pathname = usePathname();
+function useUnreadCount(pathname: string, signedIn: boolean): number {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    if (!signedIn) return;
+    let active = true;
+    const load = () =>
+      authedEnvelope<unknown, { unread_count: number }>('/notifications?limit=1')
+        .then(({ meta }) => active && setCount(meta?.unread_count ?? 0))
+        .catch(() => {});
+    void load();
+    window.addEventListener('notifications:changed', load);
+    return () => {
+      active = false;
+      window.removeEventListener('notifications:changed', load);
+    };
+  }, [pathname, signedIn]);
+  return count;
+}
+
+function HeaderSearch() {
   const router = useRouter();
-  const [q, setQ] = useState('');
-  const [isAuthed, setIsAuthed] = useState(false);
+  return (
+    <form
+      role="search"
+      className="hidden max-w-xl flex-1 md:block"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const q = String(new FormData(event.currentTarget).get('q') ?? '').trim();
+        if (q) router.push(`/search?q=${encodeURIComponent(q)}`);
+      }}
+    >
+      <label className="flex min-h-11 items-center gap-2 rounded bg-baize-deep px-3 text-baize-pale focus-within:bg-white focus-within:text-ink">
+        <Icon name="search" />
+        <span className="sr-only">Search documents</span>
+        <input
+          name="q"
+          type="search"
+          maxLength={200}
+          placeholder="Search notices, circulars, forms"
+          className="w-full bg-transparent outline-none placeholder:text-current"
+        />
+      </label>
+    </form>
+  );
+}
+
+function AccountMenu({ adminLinks }: { adminLinks: typeof ADMIN_NAV }) {
+  const { me, membership, signOut } = useAuth();
+  const pathname = usePathname();
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => setOpen(false), [pathname]);
 
   useEffect(() => {
-    setIsAuthed(!!getSession());
-  }, [pathname]);
-
-  function onSearch(e: React.FormEvent) {
-    e.preventDefault();
-    if (!q.trim()) return;
-    router.push(`/search?q=${encodeURIComponent(q.trim())}`);
-  }
-
-  const isAdmin = pathname.startsWith('/admin');
+    if (!open) return;
+    const onPointer = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setOpen(false);
+      trigger.current?.focus();
+    };
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
 
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-slate-200 bg-white/80 backdrop-blur supports-[backdrop-filter]:bg-white/80">
-      <div className="mx-auto flex h-[64px] max-w-[1280px] items-center gap-4 px-4 sm:px-6">
-        {/* Logo */}
-        <Link href="/" className="flex items-center gap-2.5 shrink-0">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#1d4ed8] text-white font-bold text-sm">IK</span>
-          <span className="hidden text-sm font-semibold tracking-tight text-slate-900 sm:block">Knowledge Platform</span>
-        </Link>
-
-        {/* Desktop search */}
-        <form onSubmit={onSearch} className="hidden flex-1 items-center md:flex max-w-[560px] ml-6">
-          <div className="relative flex-1">
-            <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Search anything in your institution…"
-              className="h-9 w-full rounded-full border border-slate-200 bg-slate-50 pl-9 pr-4 text-sm placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1d4ed8] focus:border-[#1d4ed8]"
-              aria-label="Global search"
-            />
+    <div ref={root} className="relative">
+      <button
+        ref={trigger}
+        type="button"
+        aria-expanded={open}
+        aria-controls="account-panel"
+        aria-label="Your account"
+        onClick={() => setOpen((value) => !value)}
+        className="flex h-11 w-11 items-center justify-center rounded hover:bg-baize-deep"
+      >
+        <Icon name="user" />
+      </button>
+      {open && (
+        <div
+          id="account-panel"
+          className="absolute right-0 top-full z-50 mt-2 w-64 rounded border border-line-strong bg-white p-2 text-ink"
+        >
+          <div className="px-3 py-2">
+            <p className="font-medium">{me?.name ?? 'Signed in'}</p>
+            {membership && <p className="text-sm text-ink-soft">{ROLE_LABELS[membership.role]}</p>}
           </div>
-        </form>
-
-        <div className="ml-auto flex items-center gap-1 sm:gap-2">
-          {isAuthed ? (
-            <>
-              <Link
-                href="/notifications"
-                className="relative inline-flex h-9 w-9 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100"
-                aria-label="Notifications"
-              >
-                <BellIcon className="h-5 w-5" />
-              </Link>
-              <Link
-                href="/bookmarks"
-                className="hidden sm:inline-flex h-9 items-center justify-center rounded-full px-3 text-sm font-medium text-slate-600 hover:bg-slate-100"
-              >
-                <BookmarkIcon className="h-4 w-4 mr-1.5" /> Saved
-              </Link>
-              <Link
-                href="/admin"
-                className={`hidden sm:inline-flex h-9 items-center justify-center rounded-full px-3 text-sm font-medium ${isAdmin ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
-              >
-                Admin
-              </Link>
-              <button
-                onClick={() => {
-                  clearSession();
-                  router.push('/login');
-                }}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-slate-900 text-xs font-semibold text-white"
-                aria-label="Profile — sign out"
-                title="Sign out"
-              >
-                {(getSession()?.institutionId ?? 'U').slice(0, 1).toUpperCase()}
-              </button>
-            </>
-          ) : (
-            <Link href="/login" className="inline-flex h-9 items-center justify-center rounded-full bg-[#1d4ed8] px-5 text-sm font-medium text-white hover:bg-[#1e40af]">
-              Sign in
-            </Link>
-          )}
-        </div>
-      </div>
-
-      {/* Mobile search */}
-      <form onSubmit={onSearch} className="flex items-center gap-2 border-t border-slate-100 px-4 py-2 md:hidden bg-white">
-        <div className="relative flex-1">
-          <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Search anything…"
-            className="h-9 w-full rounded-full border border-slate-200 bg-slate-50 pl-9 pr-4 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1d4ed8]"
-            aria-label="Global search mobile"
-          />
-        </div>
-        <button type="submit" className="rounded-full bg-slate-900 px-4 h-9 text-sm font-medium text-white">Search</button>
-      </form>
-    </header>
-  );
-}
-
-export function Sidebar() {
-  const pathname = usePathname();
-  const isActive = (href: string) => (href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(href + '/'));
-
-  // Don't show sidebar on login page
-  if (pathname === '/login') return null;
-
-  return (
-    <aside className="hidden w-[240px] shrink-0 border-r border-slate-200 bg-white lg:block">
-      <div className="sticky top-[64px] flex h-[calc(100vh-64px)] flex-col overflow-y-auto p-4">
-        <nav className="flex flex-col gap-1" aria-label="Primary">
-          {NAV.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${isActive(item.href) ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
-            >
-              <item.icon className="h-4 w-4" />
-              {item.label}
-            </Link>
-          ))}
-        </nav>
-
-        <div className="my-4 border-t border-slate-200" />
-
-        <div>
-          <p className="px-3 pb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">Admin</p>
-          <nav className="flex flex-col gap-1">
-            {ADMIN_NAV.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`rounded-lg px-3 py-2 text-sm ${isActive(item.href) ? 'bg-blue-50 text-[#1d4ed8] font-medium' : 'text-slate-600 hover:bg-slate-50'}`}
-              >
-                {item.label}
-              </Link>
+          <nav aria-label="More pages" className="border-t border-line pt-1 lg:hidden">
+            <PanelLink href="/documents">Documents</PanelLink>
+            {adminLinks.map((item) => (
+              <PanelLink key={item.href} href={item.href}>
+                {item.href === '/admin' ? 'Admin overview' : item.label}
+              </PanelLink>
             ))}
           </nav>
+          <button
+            type="button"
+            onClick={signOut}
+            className="mt-1 flex min-h-11 w-full items-center rounded border-t border-line px-3 text-left hover:bg-page"
+          >
+            Sign out
+          </button>
         </div>
+      )}
+    </div>
+  );
+}
 
-        <div className="mt-auto rounded-xl bg-slate-50 p-4 border border-slate-200">
-          <p className="text-xs font-semibold text-slate-900">Need help?</p>
-          <p className="mt-1 text-xs leading-relaxed text-slate-500">Ask Institution gives source-grounded answers. Every fact cites its document.</p>
-          <Link href="/ask" className="mt-3 inline-flex text-xs font-medium text-[#1d4ed8] hover:underline">
-            Try Ask →
+function PanelLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <Link href={href} className="flex min-h-11 items-center rounded px-3 hover:bg-page">
+      {children}
+    </Link>
+  );
+}
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const { status, membership, can } = useAuth();
+  const unread = useUnreadCount(pathname, status === 'signed-in' && pathname !== '/login');
+
+  if (pathname === '/login') return <>{children}</>;
+  if (status !== 'signed-in') {
+    return (
+      <p role="status" className="p-8 text-ink-soft">
+        Loading
+      </p>
+    );
+  }
+
+  const adminLinks = ADMIN_NAV.filter((item) => can(item.capability));
+  const current = activeHref(
+    pathname,
+    [...NAV, ...ADMIN_NAV].map((item) => item.href),
+  );
+
+  return (
+    <div className="min-h-screen">
+      <a
+        href="#content"
+        className="sr-only z-50 rounded bg-white px-4 py-3 focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+      >
+        Skip to content
+      </a>
+
+      <header className="on-baize sticky top-0 z-40 bg-baize text-white">
+        <div className="flex h-16 items-center gap-4 px-4 lg:px-6">
+          <Link href="/" className="type-sign min-w-0 truncate text-lg lg:w-52 lg:shrink-0">
+            {membership?.institution_name ?? PRODUCT_NAME}
           </Link>
+          {pathname !== '/' && pathname !== '/search' && <HeaderSearch />}
+          <div className="ml-auto flex items-center gap-1">
+            <Link
+              href="/notifications"
+              aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
+              className="relative flex h-11 w-11 items-center justify-center rounded hover:bg-baize-deep"
+            >
+              <Icon name="bell" />
+              {unread > 0 && (
+                <span
+                  aria-hidden
+                  className="absolute right-0.5 top-0.5 min-w-5 rounded-full bg-paper-notice px-1 text-center text-sm font-semibold leading-5 text-ink"
+                >
+                  {unread > 99 ? '99+' : unread}
+                </span>
+              )}
+            </Link>
+            <AccountMenu adminLinks={adminLinks} />
+          </div>
         </div>
-      </div>
-    </aside>
-  );
-}
+      </header>
 
-export function BottomNav() {
-  const pathname = usePathname();
-  if (pathname === '/login') return null;
-  const isActive = (href: string) => (href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(href + '/'));
-  return (
-    <nav className="fixed inset-x-0 bottom-0 z-40 flex h-[64px] items-center justify-around border-t border-slate-200 bg-white px-2 pb-safe lg:hidden" aria-label="Mobile navigation">
-      {NAV.map((item) => (
-        <Link
-          key={item.href}
-          href={item.href}
-          className={`flex flex-col items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium ${isActive(item.href) ? 'text-[#1d4ed8]' : 'text-slate-500'}`}
-        >
-          <item.icon className={`h-5 w-5 ${isActive(item.href) ? 'text-[#1d4ed8]' : 'text-slate-400'}`} />
-          {item.label}
-        </Link>
-      ))}
-      <Link href="/notifications" className={`flex flex-col items-center gap-1 px-3 py-1.5 text-xs ${pathname === '/notifications' ? 'text-[#1d4ed8]' : 'text-slate-500'}`}>
-        <BellIcon className="h-5 w-5" />
-        Alerts
-      </Link>
-    </nav>
-  );
-}
+      <div className="lg:flex">
+        <aside className="hidden w-60 shrink-0 lg:block">
+          <div className="sticky top-16 max-h-[calc(100vh-4rem)] overflow-y-auto px-3 py-6">
+            <nav aria-label="Main">
+              <ul>
+                {NAV.map((item) => (
+                  <li key={item.href}>
+                    <SideLink href={item.href} current={current === item.href}>
+                      <Icon name={item.icon} />
+                      {item.label}
+                    </SideLink>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+            {adminLinks.length > 0 && (
+              <nav aria-labelledby="admin-nav" className="mt-6 border-t border-line pt-5">
+                <h2 id="admin-nav" className="px-3 pb-1 text-sm text-ink-soft">
+                  Admin
+                </h2>
+                <ul>
+                  {adminLinks.map((item) => (
+                    <li key={item.href}>
+                      <SideLink href={item.href} current={current === item.href}>
+                        {item.label}
+                      </SideLink>
+                    </li>
+                  ))}
+                </ul>
+              </nav>
+            )}
+          </div>
+        </aside>
 
-export function PageShell({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
-  const isLogin = pathname === '/login';
-  return (
-    <div className="min-h-screen bg-[#fafafa]">
-      <Header />
-      <div className="mx-auto flex max-w-[1280px]">
-        {!isLogin && <Sidebar />}
-        <main className={`min-h-[calc(100vh-64px)] flex-1 pb-[72px] lg:pb-0 ${isLogin ? 'flex items-center justify-center p-6' : 'px-4 py-6 sm:px-6 sm:py-8'}`}>
-          <div className={isLogin ? 'w-full max-w-md' : 'mx-auto w-full max-w-[960px]'}>{children}</div>
+        <main id="content" tabIndex={-1} className="min-w-0 flex-1 pb-28 outline-none lg:pb-16">
+          {pathname === '/' ? (
+            children
+          ) : (
+            <div className="max-w-5xl px-4 pt-6 sm:px-6 lg:px-8 lg:pt-8">{children}</div>
+          )}
         </main>
       </div>
-      <BottomNav />
+
+      <nav
+        aria-label="Main"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-line-strong bg-white pb-[env(safe-area-inset-bottom)] lg:hidden"
+      >
+        <ul className="flex">
+          {NAV.filter((item) => item.mobile).map((item) => (
+            <li key={item.href} className="flex-1">
+              <Link
+                href={item.href}
+                aria-current={current === item.href ? 'page' : undefined}
+                className={`flex h-16 flex-col items-center justify-center gap-0.5 border-t-4 text-sm ${current === item.href ? 'border-baize font-semibold text-baize' : 'border-transparent text-ink-soft'}`}
+              >
+                <Icon name={item.icon} />
+                {item.label}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </nav>
     </div>
+  );
+}
+
+function SideLink({
+  href,
+  current,
+  children,
+}: {
+  href: string;
+  current: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <Link
+      href={href}
+      aria-current={current ? 'page' : undefined}
+      className={`flex min-h-11 items-center gap-3 rounded px-3 ${current ? 'bg-baize-tint font-semibold text-baize' : 'hover:bg-white'}`}
+    >
+      {children}
+    </Link>
   );
 }

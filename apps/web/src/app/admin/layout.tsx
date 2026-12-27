@@ -1,68 +1,24 @@
 'use client';
 
-import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 
-import { Button } from '../../components/ui/button';
-import { apiRequest } from '../../lib/api';
-import { clearSession, getSession } from '../../lib/auth';
+import { ButtonLink } from '../../components/ui/button';
+import { EmptyState, LoadingRows } from '../../components/ui/feedback';
+import { useAuth } from '../../lib/auth-context';
 
-const NAV_ITEMS = [
-  { href: '/admin', label: 'Overview' },
-  { href: '/admin/documents', label: 'Documents' },
-  { href: '/admin/documents/upload', label: 'Upload' },
-  { href: '/admin/documents/review-queue', label: 'Review queue' },
-];
-
-export default function AdminLayout({ children }: { children: React.ReactNode }) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const [userName, setUserName] = useState('');
-
-  useEffect(() => {
-    const session = getSession();
-    if (!session) {
-      router.replace('/login');
-      return;
-    }
-    apiRequest<{ name: string }>('/auth/me', { token: session.accessToken })
-      .then((me) => setUserName(me.name))
-      .catch(() => {
-        /* handled by the page-level error state */
-      });
-  }, [router]);
-
-  function signOut() {
-    clearSession();
-    router.push('/login');
+/** Hides staff screens from members. The API enforces the same rule on every request. */
+export default function AdminLayout({ children }: { children: ReactNode }) {
+  const { me, can } = useAuth();
+  if (!me) return <LoadingRows />;
+  if (!can('document.create')) {
+    return (
+      <EmptyState
+        title="This area is for staff who publish documents"
+        action={<ButtonLink href="/">Go to home</ButtonLink>}
+      >
+        If you should have access, ask your institution’s admin to change your role.
+      </EmptyState>
+    );
   }
-
-  return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Admin</h1>
-          <p className="mt-1 text-sm text-slate-500">Signed in as {userName || '…'} · Manage institution content</p>
-        </div>
-        <Button variant="secondary" size="sm" onClick={signOut}>
-          Sign out
-        </Button>
-      </div>
-
-      <nav className="flex gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1" aria-label="Admin sections">
-        {NAV_ITEMS.map((item) => (
-          <Link
-            key={item.label}
-            href={item.href}
-            className={`shrink-0 rounded-lg px-4 py-2 text-sm font-medium transition-colors ${pathname === item.href ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}`}
-          >
-            {item.label}
-          </Link>
-        ))}
-      </nav>
-
-      {children}
-    </div>
-  );
+  return children;
 }

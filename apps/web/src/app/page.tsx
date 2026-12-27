@@ -2,169 +2,224 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
 
+import { DateList } from '../components/documents/date-list';
+import { DocumentList, DocumentRow, PAPER } from '../components/documents/sheet';
 import { Button } from '../components/ui/button';
-import { Card } from '../components/ui/card';
+import { ErrorMessage, LoadingRows } from '../components/ui/feedback';
+import { Icon } from '../components/ui/icons';
+import { authed } from '../lib/api';
+import { formatDate, toIsoDay, TYPE_LABELS } from '../lib/format';
+import type { DocumentListItem, ImportantDate, Notification } from '../lib/types';
+import { useResource } from '../lib/use-resource';
+
+const EXAMPLES = ['When is the exam form due?', 'Hostel fee notice', 'Late fee for forms'];
+
+/** How many of the newest documents are pinned to the board; the rest are listed below it. */
+const PINNED = 4;
 
 export default function HomePage() {
   const router = useRouter();
-  const [q, setQ] = useState('');
+  const recent = useResource('recent', () =>
+    authed<DocumentListItem[]>('/documents?status=PUBLISHED&sort=recent&limit=9'),
+  );
+  const dates = useResource('dates', () =>
+    authed<ImportantDate[]>(`/dates?from=${toIsoDay(new Date())}&limit=5`),
+  );
+  const unread = useResource('unread', () =>
+    authed<Notification[]>('/notifications?unreadOnly=true&limit=3'),
+  );
 
-  function onSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!q.trim()) return;
-    router.push(`/search?q=${encodeURIComponent(q.trim())}`);
-  }
+  const pinned = recent.data?.slice(0, PINNED) ?? [];
+  const older = recent.data?.slice(PINNED) ?? [];
 
   return (
-    <div className="space-y-8">
-      {/* Hero */}
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-br from-[#1d4ed8] via-[#1e40af] to-[#0f172a] p-8 sm:p-10 text-white shadow-soft">
-        <div className="max-w-3xl">
-          <p className="text-xs font-semibold uppercase tracking-widest text-blue-200">Institutional Knowledge Platform</p>
-          <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl leading-tight">
-            Remember only the meaning —<br />
-            find the <span className="text-blue-200">authoritative source</span> in seconds.
-          </h1>
-          <p className="mt-3 max-w-xl text-sm leading-relaxed text-blue-100/90">
-            Google-like discovery, Notion-like clarity, enterprise-grade governance. Search notices, deadlines, policies and circulars across your institution.
-          </p>
-
-          <form onSubmit={onSubmit} className="mt-6 flex gap-2" role="search" aria-label="Global search">
-            <div className="relative flex-1">
-              <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-                  <circle cx="11" cy="11" r="7" />
-                  <path d="M20 20 16.5 16.5" />
-                </svg>
-              </span>
+    <>
+      <section className="on-baize bg-baize text-white">
+        <div className="max-w-5xl px-4 pt-10 sm:px-6 lg:px-8 lg:pt-14">
+          <h1 className="type-sign text-2xl sm:text-3xl">What are you looking for?</h1>
+          <form
+            role="search"
+            className="mt-5 flex max-w-3xl flex-col gap-2 sm:flex-row"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const q = String(new FormData(event.currentTarget).get('q') ?? '').trim();
+              if (q) router.push(`/search?q=${encodeURIComponent(q)}`);
+            }}
+          >
+            <label className="flex min-h-14 flex-1 items-center gap-3 rounded bg-white px-4 text-ink">
+              <Icon name="search" className="h-6 w-6 text-baize" />
+              <span className="sr-only">Search documents</span>
               <input
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder="Search anything in your institution…"
-                aria-label="Search query"
-                className="h-12 w-full rounded-xl border-0 bg-white pl-11 pr-4 text-[15px] text-slate-900 placeholder:text-slate-400 shadow-lg focus:outline-none focus:ring-2 focus:ring-white/40"
+                name="q"
+                type="search"
+                required
+                maxLength={200}
+                placeholder="Describe it in your own words"
+                className="w-full bg-transparent text-lg outline-none placeholder:text-ink-soft"
               />
-            </div>
-            <Button size="lg" className="h-12 rounded-xl bg-white text-[#1d4ed8] hover:bg-blue-50 shadow-lg font-semibold">
+            </label>
+            <Button
+              type="submit"
+              className="min-h-14 !bg-paper-notice px-7 text-lg !text-ink hover:!bg-white"
+            >
               Search
             </Button>
           </form>
-
-          <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
-            <span className="text-blue-200">Try asking:</span>
-            {['When is exam form submission?', 'Find the hostel fee notice', 'late fee circular'].map((s) => (
-              <button
-                key={s}
-                onClick={() => router.push(`/search?q=${encodeURIComponent(s)}`)}
-                className="rounded-full bg-white/15 px-3 py-1.5 font-medium text-white backdrop-blur hover:bg-white/25 transition-colors"
-              >
-                {s}
-              </button>
+          <ul aria-label="Example searches" className="mt-3 flex flex-wrap gap-x-5 text-baize-pale">
+            {EXAMPLES.map((example) => (
+              <li key={example}>
+                <Link
+                  href={`/search?q=${encodeURIComponent(example)}`}
+                  className="inline-flex min-h-11 items-center underline decoration-baize-pale/40 underline-offset-4 hover:text-white"
+                >
+                  {example}
+                </Link>
+              </li>
             ))}
+          </ul>
+        </div>
+
+        {pinned.length > 0 && (
+          <div className="max-w-5xl px-4 pt-8 sm:px-6 lg:px-8">
+            <h2 className="mb-3 text-lg font-medium">New on the board</h2>
+            <ul className="-mx-4 flex gap-3 overflow-x-auto px-4 pt-1 sm:mx-0 sm:grid sm:grid-cols-4 sm:overflow-visible sm:px-0">
+              {pinned.map((document) => (
+                <li key={document.id} className="w-44 shrink-0 sm:w-auto">
+                  <Link
+                    href={`/documents/${document.id}`}
+                    style={{ '--fold': '22px' } as React.CSSProperties}
+                    className={`sheet flex h-52 flex-col p-4 text-ink transition-transform hover:-translate-y-1 ${PAPER[document.document_type]}`}
+                  >
+                    <span className="text-sm">{TYPE_LABELS[document.document_type]}</span>
+                    <span className="type-title mt-1 line-clamp-4 text-lg">{document.title}</span>
+                    <span className="mt-auto text-sm">
+                      {document.department && (
+                        <span className="line-clamp-1">{document.department.name}</span>
+                      )}
+                      {formatDate(document.published_at)}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
           </div>
+        )}
+        <div className="h-8" />
+      </section>
+
+      <div className="grid max-w-5xl gap-x-12 gap-y-10 px-4 pt-8 sm:px-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:px-8">
+        <section aria-labelledby="recent" className="order-2 lg:order-1">
+          <SectionHead
+            id="recent"
+            title="Earlier documents"
+            href="/documents"
+            link="All documents"
+          />
+          {recent.error ? (
+            <ErrorMessage message={recent.error} onRetry={() => void recent.reload()} />
+          ) : !recent.data ? (
+            <LoadingRows />
+          ) : older.length > 0 ? (
+            <DocumentList label="Earlier documents">
+              {older.map((document) => (
+                <DocumentRow
+                  key={document.id}
+                  href={`/documents/${document.id}`}
+                  title={document.title}
+                  type={document.document_type}
+                  date={document.published_at}
+                  department={document.department?.name}
+                />
+              ))}
+            </DocumentList>
+          ) : (
+            <p className="border-y border-line py-4 text-ink-soft">
+              {pinned.length > 0
+                ? 'Everything published so far is on the board above.'
+                : 'Nothing has been published yet. New documents will appear here.'}
+            </p>
+          )}
+        </section>
+
+        <div className="order-1 space-y-10 lg:order-2">
+          {unread.data && unread.data.length > 0 && (
+            <section aria-labelledby="for-you">
+              <SectionHead
+                id="for-you"
+                title="For you"
+                href="/notifications"
+                link="All notifications"
+              />
+              <ul className="divide-y divide-line border-y border-line">
+                {unread.data.map((item) => (
+                  <li key={item.id} className="py-3">
+                    <Link
+                      href={
+                        item.entity_type === 'document' && item.entity_id
+                          ? `/documents/${item.entity_id}`
+                          : '/notifications'
+                      }
+                      className="font-medium hover:text-baize hover:underline"
+                    >
+                      {item.title}
+                    </Link>
+                    <p className="text-sm text-ink-soft">{item.body}</p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          <section aria-labelledby="coming-up">
+            <SectionHead id="coming-up" title="Coming up" href="/dates" link="All dates" />
+            {dates.error ? (
+              <ErrorMessage message={dates.error} onRetry={() => void dates.reload()} />
+            ) : !dates.data ? (
+              <LoadingRows count={3} />
+            ) : dates.data.length === 0 ? (
+              <p className="border-y border-line py-4 text-ink-soft">
+                No upcoming dates in published documents.
+              </p>
+            ) : (
+              <DateList
+                label="Upcoming dates"
+                entries={dates.data.map((item, index) => ({
+                  key: `${item.id}-${index}`,
+                  date: item.date,
+                  label: item.label ?? item.source_document_title,
+                  source: item.label
+                    ? { id: item.source_document_id, title: item.source_document_title }
+                    : { id: item.source_document_id, title: 'Open the document' },
+                }))}
+              />
+            )}
+          </section>
         </div>
       </div>
+    </>
+  );
+}
 
-      {/* Quick actions */}
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Link href="/search" className="group rounded-xl border border-slate-200 bg-white p-5 hover:border-[#1d4ed8]/20 hover:shadow-soft transition-all">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-50 text-[#1d4ed8] group-hover:bg-[#1d4ed8] group-hover:text-white transition-colors">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7}>
-              <circle cx="11" cy="11" r="7" />
-              <path d="M20 20 16.5 16.5" />
-            </svg>
-          </div>
-          <h3 className="mt-3 text-sm font-semibold text-slate-900">Search documents</h3>
-          <p className="mt-1 text-xs leading-relaxed text-slate-500">Keyword or natural language — find the current, published source.</p>
-        </Link>
-        <Link href="/ask" className="group rounded-xl border border-slate-200 bg-white p-5 hover:border-violet-200 hover:shadow-soft transition-all">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-violet-50 text-violet-600 group-hover:bg-violet-600 group-hover:text-white transition-colors">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7}>
-              <path d="M12 3 13.5 8.5 19 10l-5.5 1.5L12 17l-1.5-5.5L5 10l5.5-1.5L12 3Z" />
-            </svg>
-          </div>
-          <h3 className="mt-3 text-sm font-semibold text-slate-900">Ask Institution</h3>
-          <p className="mt-1 text-xs leading-relaxed text-slate-500">Source-grounded answers with citations. No hallucinations.</p>
-        </Link>
-        <Link href="/dates" className="group rounded-xl border border-slate-200 bg-white p-5 hover:border-emerald-200 hover:shadow-soft transition-all">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white transition-colors">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7}>
-              <rect x="3" y="4" width="18" height="16" rx="2" />
-              <path d="M16 2v4M8 2v4M3 10h18" />
-            </svg>
-          </div>
-          <h3 className="mt-3 text-sm font-semibold text-slate-900">Important dates</h3>
-          <p className="mt-1 text-xs leading-relaxed text-slate-500">Deadlines, exams and events extracted from documents.</p>
-        </Link>
-      </div>
-
-      {/* Info sections */}
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-900">How it works</h2>
-            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">Search-first</span>
-          </div>
-          <div className="mt-4 grid gap-4 sm:grid-cols-3 text-xs leading-relaxed">
-            <div className="rounded-lg bg-slate-50 p-4 border border-slate-100">
-              <p className="font-semibold text-slate-900">1. Upload</p>
-              <p className="mt-1 text-slate-500">Admin uploads official PDF. System extracts text, OCR and metadata.</p>
-            </div>
-            <div className="rounded-lg bg-slate-50 p-4 border border-slate-100">
-              <p className="font-semibold text-slate-900">2. Index</p>
-              <p className="mt-1 text-slate-500">Hybrid lexical + semantic indexing with reranking. Current version wins.</p>
-            </div>
-            <div className="rounded-lg bg-slate-50 p-4 border border-slate-100">
-              <p className="font-semibold text-slate-900">3. Discover</p>
-              <p className="mt-1 text-slate-500">Find it with vague memory, open the authoritative source, act.</p>
-            </div>
-          </div>
-          <div className="mt-4 flex gap-2 text-xs">
-            <Link href="/search" className="font-medium text-[#1d4ed8] hover:underline">
-              Go to search →
-            </Link>
-            <span className="text-slate-300">·</span>
-            <Link href="/ask" className="font-medium text-[#1d4ed8] hover:underline">
-              Ask a question →
-            </Link>
-          </div>
-        </Card>
-
-        <Card>
-          <h2 className="text-sm font-semibold text-slate-900">Quick links</h2>
-          <ul className="mt-3 space-y-2 text-sm">
-            <li>
-              <Link href="/bookmarks" className="flex items-center justify-between rounded-lg px-3 py-2 hover:bg-slate-50">
-                <span className="text-slate-700">Saved documents</span>
-                <span className="text-slate-400">→</span>
-              </Link>
-            </li>
-            <li>
-              <Link href="/notifications" className="flex items-center justify-between rounded-lg px-3 py-2 hover:bg-slate-50">
-                <span className="text-slate-700">Notifications</span>
-                <span className="text-slate-400">→</span>
-              </Link>
-            </li>
-            <li>
-              <Link href="/admin" className="flex items-center justify-between rounded-lg px-3 py-2 hover:bg-slate-50">
-                <span className="text-slate-700">Admin dashboard</span>
-                <span className="text-slate-400">→</span>
-              </Link>
-            </li>
-            <li>
-              <a href="https://github.com/YuvrajS01/Institutional-Knowledge-Platform" target="_blank" rel="noreferrer" className="flex items-center justify-between rounded-lg px-3 py-2 hover:bg-slate-50">
-                <span className="text-slate-700">Documentation</span>
-                <span className="text-slate-400">↗</span>
-              </a>
-            </li>
-          </ul>
-          <p className="mt-4 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs leading-relaxed text-amber-800">
-            <span className="font-semibold">Working title.</span> Commercial brand is deferred until MVP validation.
-          </p>
-        </Card>
-      </div>
+function SectionHead({
+  id,
+  title,
+  href,
+  link,
+}: {
+  id: string;
+  title: string;
+  href: string;
+  link: string;
+}) {
+  return (
+    <div className="mb-3 flex items-baseline justify-between gap-4">
+      <h2 id={id} className="type-sign text-xl">
+        {title}
+      </h2>
+      <Link href={href} className="link text-sm">
+        {link}
+      </Link>
     </div>
   );
 }

@@ -2,6 +2,11 @@ import type { NextConfig } from 'next';
 
 const isProduction = process.env.NODE_ENV === 'production';
 
+// The browser calls the API directly and uploads files straight to object storage
+// through signed URLs, so both origins must be allowed by connect-src.
+const apiOrigin = new URL(process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000').origin;
+const storageOrigin = new URL(process.env.S3_ENDPOINT ?? 'http://localhost:9000').origin;
+
 // Content Security Policy for Next.js frontend.
 // Kept strict but compatible with Next.js runtime (requires 'unsafe-eval'/'unsafe-inline' in dev).
 const csp = [
@@ -10,7 +15,7 @@ const csp = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: https:",
   "font-src 'self' data:",
-  "connect-src 'self' http://localhost:4000 http://localhost:3000 https:",
+  `connect-src 'self' ${apiOrigin} ${storageOrigin} https:`,
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",

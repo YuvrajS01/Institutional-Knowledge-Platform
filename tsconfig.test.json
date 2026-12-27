@@ -15,5 +15,6 @@
     "apps/**/*.test.ts",
     "packages/**/*.test.ts",
     "infra/scripts/**/*.ts"
-  ]
+  ],
+  "exclude": ["**/node_modules/**", "apps/web/**"]
 }

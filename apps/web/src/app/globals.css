@@ -2,103 +2,93 @@
 @tailwind components;
 @tailwind utilities;
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+@layer base {
+  html {
+    @apply bg-page text-ink;
+  }
 
-:root {
-  --background: #fafafa;
-  --foreground: #0f172a;
-  --accent: #1d4ed8;
-  --accent-hover: #1e40af;
-  --border: #e5e7eb;
-  --muted: #64748b;
-}
+  body {
+    @apply font-sans text-base antialiased;
+    font-variant-numeric: lining-nums;
+  }
 
-* {
-  box-sizing: border-box;
-}
+  h1,
+  h2,
+  h3,
+  .type-sign {
+    text-wrap: balance;
+  }
 
-html {
-  scroll-behavior: smooth;
-}
+  :focus-visible {
+    outline: 3px solid theme('colors.baize.DEFAULT');
+    outline-offset: 2px;
+  }
 
-body {
-  margin: 0;
-  background: var(--background);
-  color: var(--foreground);
-  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  line-height: 1.6;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  .on-baize :focus-visible {
+    outline-color: theme('colors.paper.notice');
+  }
 }
 
-/* Focus visible */
-*:focus-visible {
-  outline: 2px solid #1d4ed8;
-  outline-offset: 2px;
-}
-
-/* Scrollbar styling */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
-}
-
-/* Tailwind utilities layer - keep legacy class compatibility but enhanced */
 @layer components {
-  .card {
-    @apply bg-white border border-slate-200 rounded-xl p-6 shadow-card;
+  /* Anek's width axis: signage is set wide, document titles are set narrow. */
+  .type-sign {
+    font-stretch: 112%;
+    font-weight: 650;
+    letter-spacing: -0.012em;
   }
-  .card-hover {
-    @apply card hover:shadow-soft hover:border-slate-300 transition-all duration-200;
+
+  .type-title {
+    font-stretch: 86%;
+    font-weight: 600;
   }
-  .badge {
-    @apply inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold border;
+
+  .link {
+    @apply text-baize underline decoration-baize-pale decoration-2 underline-offset-4;
   }
-  .badge-published {
-    @apply bg-emerald-50 text-emerald-700 border-emerald-200;
+
+  .link:hover {
+    @apply decoration-baize;
   }
-  .badge-draft {
-    @apply bg-slate-50 text-slate-600 border-slate-200;
+
+  /* A sheet of paper with its top right corner turned down. */
+  .sheet {
+    --fold: 14px;
+    position: relative;
+    clip-path: polygon(0 0, calc(100% - var(--fold)) 0, 100% var(--fold), 100% 100%, 0 100%);
   }
-  .badge-review {
-    @apply bg-amber-50 text-amber-700 border-amber-200;
+
+  .sheet::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: var(--fold);
+    height: var(--fold);
+    background: rgb(24 33 30 / 0.24);
+    clip-path: polygon(0 0, 100% 100%, 0 100%);
   }
-  .badge-superseded {
-    @apply bg-violet-50 text-violet-700 border-violet-200;
-  }
-  .badge-archived {
-    @apply bg-slate-100 text-slate-500 border-slate-200;
-  }
-  .muted {
-    @apply text-slate-500;
-  }
-  .error {
-    @apply text-red-600;
-  }
-  .notice {
-    @apply text-emerald-600;
+
+  /* A replaced sheet is struck through corner to corner. */
+  .sheet-void::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      to top right,
+      transparent calc(50% - 1.5px),
+      theme('colors.stamp.DEFAULT') calc(50% - 1.5px),
+      theme('colors.stamp.DEFAULT') calc(50% + 1.5px),
+      transparent calc(50% + 1.5px)
+    );
   }
 }
 
-/* Utility for screen reader only */
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border-width: 0;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

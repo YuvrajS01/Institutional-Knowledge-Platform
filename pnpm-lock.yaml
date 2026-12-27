@@ -117,6 +117,12 @@ importers:
 
   apps/web:
     dependencies:
+      '@fontsource-variable/anek-devanagari':
+        specifier: ^6.0.0
+        version: 6.0.0
+      '@fontsource-variable/anek-latin':
+        specifier: ^6.0.1
+        version: 6.0.1
       '@ikp/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -579,6 +585,12 @@ packages:
 
   '@fastify/rate-limit@10.3.0':
     resolution: {integrity: sha512-eIGkG9XKQs0nyynatApA3EVrojHOuq4l6fhB4eeCk4PIOeadvOJz9/4w3vGI44Go17uaXOWEcPkaD8kuKm7g6Q==}
+
+  '@fontsource-variable/anek-devanagari@6.0.0':
+    resolution: {integrity: sha512-5TccSE0wgCP3ofLrmWWUuOVYN+hqptjGomHjXZ81StTm1Na4lw7K56E/B8S2cGVYdY81LBj+3yEc3gxiM5tfXQ==}
+
+  '@fontsource-variable/anek-latin@6.0.1':
+    resolution: {integrity: sha512-ysir/2O2QJrUzVNodoqs8PBE2kfGS4NYR1kg+umPZckgE7hMoRz9EFwF87oEHzcGM1sPcNdZIlo7ibnw2xGWhw==}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -1529,6 +1541,7 @@ packages:
   eslint@9.39.5:
     resolution: {integrity: sha512-DgZS62aPLXKlnxILS/AYCoRvHaZeXceIzlXPkkGGzJWSow1aEk0lbTlxUSlyjC8jcaKxAdOnTDz+o1JFSBsyjw==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
+    deprecated: This version is no longer supported. Please see https://eslint.org/version-support for other options.
     hasBin: true
     peerDependencies:
       jiti: '*'
@@ -2969,6 +2982,10 @@ snapshots:
       '@lukeed/ms': 2.0.2
       fastify-plugin: 5.1.0
       toad-cache: 3.7.4
+
+  '@fontsource-variable/anek-devanagari@6.0.0': {}
+
+  '@fontsource-variable/anek-latin@6.0.1': {}
 
   '@humanfs/core@0.19.2':
     dependencies:

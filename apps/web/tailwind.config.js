@@ -1,43 +1,42 @@
 /** @type {import('tailwindcss').Config} */
 module.exports = {
-  content: [
-    './src/**/*.{js,ts,jsx,tsx,mdx}',
-    './src/app/**/*.{js,ts,jsx,tsx,mdx}',
-    './src/components/**/*.{js,ts,jsx,tsx,mdx}',
-  ],
+  content: ['./src/**/*.{ts,tsx}'],
   theme: {
+    colors: {
+      transparent: 'transparent',
+      current: 'currentColor',
+      white: '#ffffff',
+      page: '#eef1f0',
+      line: { DEFAULT: '#d0d8d4', strong: '#7f8d87' },
+      ink: { DEFAULT: '#18211e', soft: '#4f5d57' },
+      baize: { DEFAULT: '#17493b', deep: '#0f382d', tint: '#dce9e3', pale: '#b9d3c8' },
+      stamp: { DEFAULT: '#a81f28', tint: '#fbe7e6' },
+      // Paper colours. Each one means a document type and is never used as decoration.
+      paper: {
+        notice: '#ffe183',
+        circular: '#b9dcf3',
+        policy: '#c5e5b2',
+        form: '#f9c1cf',
+        schedule: '#ffcb9b',
+        report: '#d6caf0',
+        other: '#ffffff',
+        void: '#d5dbd8',
+      },
+    },
+    fontFamily: {
+      sans: ['"Anek Latin Variable"', '"Anek Devanagari Variable"', 'system-ui', 'sans-serif'],
+    },
+    fontSize: {
+      sm: ['0.875rem', '1.3rem'],
+      base: ['1rem', '1.55rem'],
+      lg: ['1.125rem', '1.55rem'],
+      xl: ['1.375rem', '1.7rem'],
+      '2xl': ['1.875rem', '2.15rem'],
+      '3xl': ['2.625rem', '2.8rem'],
+    },
     extend: {
-      colors: {
-        background: '#fafafa',
-        foreground: '#171717',
-        accent: {
-          DEFAULT: '#1d4ed8',
-          hover: '#1e40af',
-          light: '#eff6ff',
-          muted: '#dbeafe',
-        },
-        border: '#e5e7eb',
-        muted: '#6b7280',
-        success: '#15803d',
-        warning: '#b45309',
-        error: '#b91c1c',
-        card: '#ffffff',
-      },
-      fontFamily: {
-        sans: ['Inter', 'Geist', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
-      },
-      borderRadius: {
-        sm: '8px',
-        md: '12px',
-        lg: '16px',
-      },
-      spacing: {
-        '18': '4.5rem',
-      },
-      boxShadow: {
-        card: '0 1px 3px 0 rgba(0,0,0,0.05), 0 1px 2px -1px rgba(0,0,0,0.05)',
-        soft: '0 4px 24px -4px rgba(0,0,0,0.06)',
-      },
+      maxWidth: { prose: '68ch' },
+      borderRadius: { DEFAULT: '6px', lg: '10px' },
     },
   },
   plugins: [],

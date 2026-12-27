@@ -1,48 +1,42 @@
-import * as React from 'react';
+import Link from 'next/link';
+import type { ButtonHTMLAttributes, ComponentProps } from 'react';
 
-type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'outline';
-type Size = 'sm' | 'md' | 'lg' | 'icon';
+type Variant = 'primary' | 'secondary' | 'quiet' | 'danger';
 
-const variantClasses: Record<Variant, string> = {
-  primary: 'bg-[#1d4ed8] text-white hover:bg-[#1e40af] shadow-sm disabled:bg-slate-300',
-  secondary: 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50',
-  ghost: 'bg-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900',
-  danger: 'bg-[#b91c1c] text-white hover:bg-red-700',
-  outline: 'bg-transparent text-[#1d4ed8] border border-[#1d4ed8] hover:bg-blue-50',
+const VARIANTS: Record<Variant, string> = {
+  primary: 'bg-baize text-white hover:bg-baize-deep',
+  secondary: 'border border-line-strong bg-white text-ink hover:border-baize hover:text-baize',
+  quiet: 'text-baize hover:bg-baize-tint',
+  danger: 'border border-stamp bg-white text-stamp hover:bg-stamp-tint',
 };
 
-const sizeClasses: Record<Size, string> = {
-  sm: 'h-8 px-3 text-xs',
-  md: 'h-9 px-4 text-sm',
-  lg: 'h-11 px-6 text-sm',
-  icon: 'h-9 w-9 p-0',
-};
-
-export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: Variant;
-  size?: Size;
-  loading?: boolean;
+function classes(variant: Variant, extra: string) {
+  return `inline-flex min-h-11 items-center justify-center gap-2 rounded px-4 text-base font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${VARIANTS[variant]} ${extra}`;
 }
 
 export function Button({
   variant = 'primary',
-  size = 'md',
-  loading = false,
+  busy = false,
   className = '',
-  children,
+  type = 'button',
   disabled,
   ...props
-}: ButtonProps) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; busy?: boolean }) {
   return (
     <button
-      className={`inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8] focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-60 ${variantClasses[variant]} ${sizeClasses[size]} ${className}`}
-      disabled={disabled || loading}
+      type={type}
+      className={classes(variant, className)}
+      disabled={disabled || busy}
+      aria-busy={busy || undefined}
       {...props}
-    >
-      {loading && (
-        <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden />
-      )}
-      {children}
-    </button>
+    />
   );
+}
+
+export function ButtonLink({
+  variant = 'primary',
+  className = '',
+  ...props
+}: ComponentProps<typeof Link> & { variant?: Variant; className?: string }) {
+  return <Link className={classes(variant, className)} {...props} />;
 }
