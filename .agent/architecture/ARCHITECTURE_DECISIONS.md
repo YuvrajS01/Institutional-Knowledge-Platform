@@ -127,3 +127,21 @@ The web app is styled as a college notice board: a baize green board, with each 
 ### Rationale
 
 Paper colour is an existing office convention, so it carries meaning rather than decoration. One type family covers English and Hindi. Self-hosting fonts satisfies the CSP, which blocked the earlier Google Fonts import.
+
+---
+
+## ADR-009 — No model by default, and no unsupported numbers
+
+**Status:** Proposed
+
+### Decision
+
+`LLM_PROVIDER` and `EMBEDDING_PROVIDER` default to `none`. Search then matches words in titles and document text, and Ask quotes the best sentence word for word, or says it found nothing. When a model answers, an answer containing a number that is not in the documents it was given is discarded. Mock providers are for tests and are refused in production.
+
+### Rationale
+
+The mock was the default, also in production. It answered every deadline question with the same invented date and cited a real document. People act on dates and fees, so a missing answer is better than a wrong one. This also lets a college start without running a model.
+
+### Consequences
+
+Mock vectors stored earlier are random. Before configuring an embedding model, documents must be processed again. The number check does not catch a wrong statement that contains no number.

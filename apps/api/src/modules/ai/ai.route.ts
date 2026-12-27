@@ -69,6 +69,7 @@ export async function registerAiRoutes(
           answer: result.answer,
           grounded: result.grounded,
           confidence: result.confidence,
+          source: result.source,
           citations: apiCitations,
         },
       });

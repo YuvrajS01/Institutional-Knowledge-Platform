@@ -18,6 +18,7 @@ export * from './mock-embedding-provider.js';
 export * from './mock-llm-provider.js';
 export * from './mock-reranker-provider.js';
 export * from './ocr.js';
+export * from './pdf-rasterizer.js';
 export * from './pdf-text-extractor.js';
 export * from './reranker.js';
 export * from './tesseract-ocr.js';

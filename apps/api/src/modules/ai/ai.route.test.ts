@@ -130,7 +130,7 @@ describe('POST /api/v1/ai/ask (P8-009)', () => {
   it('returns grounded answer with citations for known question', async () => {
     const title = 'Examination Form Submission Notice';
     const query = 'When is the examination form deadline?';
-    const docId = await createDocWithChunks(title, query);
+    const docId = await createDocWithChunks(title, `${query} Submit it by 18 August 2026.`);
 
     const res = await app.inject({
       method: 'POST',

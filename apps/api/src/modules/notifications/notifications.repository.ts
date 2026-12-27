@@ -46,6 +46,41 @@ export class NotificationsRepository extends TenantRepository {
     return result.rows[0] as NotificationRow;
   }
 
+  /**
+   * Notifies many members with one query. Anyone who already has the same
+   * notification is skipped, so this is safe to repeat. Returns how many were new.
+   */
+  async createForUsers(params: {
+    institutionId: string;
+    userIds: string[];
+    type: string;
+    title: string;
+    body: string;
+    entityType: string;
+    entityId: string;
+  }): Promise<number> {
+    const tenantId = this.tenantId(params.institutionId);
+    const result = await this.pool.query(
+      `INSERT INTO notifications (institution_id, user_id, type, title, body, entity_type, entity_id)
+       SELECT $1, recipient, $3, $4, $5, $6, $7
+       FROM unnest($2::uuid[]) recipient
+       WHERE NOT EXISTS (
+         SELECT 1 FROM notifications n
+         WHERE n.user_id = recipient AND n.institution_id = $1 AND n.entity_id = $7 AND n.title = $4
+       )`,
+      [
+        tenantId,
+        params.userIds,
+        params.type,
+        params.title,
+        params.body,
+        params.entityType,
+        params.entityId,
+      ],
+    );
+    return result.rowCount ?? 0;
+  }
+
   async list(
     institutionId: string,
     userId: string,

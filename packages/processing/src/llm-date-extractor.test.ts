@@ -157,7 +157,16 @@ describe('LlmDateExtractor', () => {
   it('normalizes type case-insensitively', async () => {
     const llm = makeMockLLM(
       JSON.stringify({
-        dates: [{ raw: '18 August 2026', isoDate: '2026-08-18', label: 'deadline', type: 'deadline', context: null, confidence: 0.9 }],
+        dates: [
+          {
+            raw: '18 August 2026',
+            isoDate: '2026-08-18',
+            label: 'deadline',
+            type: 'deadline',
+            context: null,
+            confidence: 0.9,
+          },
+        ],
         provider: 'llm',
         confidence: 0.9,
       }),
@@ -177,7 +186,22 @@ describe('LlmDateExtractor', () => {
   });
 
   it('createLlmDateExtractor factory works', async () => {
-    const llm = makeMockLLM(validJson({ dates: [{ raw: '2026-08-18', isoDate: '2026-08-18', label: null, type: null, context: null, confidence: 0.8 }], provider: 'llm', confidence: 0.8 } as unknown as Record<string, unknown>));
+    const llm = makeMockLLM(
+      validJson({
+        dates: [
+          {
+            raw: '2026-08-18',
+            isoDate: '2026-08-18',
+            label: null,
+            type: null,
+            context: null,
+            confidence: 0.8,
+          },
+        ],
+        provider: 'llm',
+        confidence: 0.8,
+      } as unknown as Record<string, unknown>),
+    );
     const extractor = createLlmDateExtractor({ llmProvider: llm });
     const result = await extractor.extract({ text: 'Factory test 2026-08-18' });
     expect(result.dates[0]!.isoDate).toBe('2026-08-18');
@@ -187,7 +211,10 @@ describe('LlmDateExtractor', () => {
     const cases = [
       { text: 'Deadline 18 August 2026', json: validJson() },
       { text: 'Random', json: 'not json' },
-      { text: 'ISO 2026-08-18', json: JSON.stringify({ dates: [], provider: 'llm', confidence: 0.2 }) },
+      {
+        text: 'ISO 2026-08-18',
+        json: JSON.stringify({ dates: [], provider: 'llm', confidence: 0.2 }),
+      },
     ];
     for (const c of cases) {
       const llm = makeMockLLM(c.json);
@@ -233,10 +260,13 @@ describe('createDateExtractor factory (date-factory)', () => {
 
   it('falls back to METADATA_PROVIDER then LLM_PROVIDER', () => {
     delete process.env.DATE_PROVIDER;
+    delete process.env.LLM_PROVIDER;
     process.env.METADATA_PROVIDER = 'llm';
+    expect(() => createFactoryDateExtractor()).toThrow('No language model is configured');
+    process.env.LLM_PROVIDER = 'mock';
     expect(createFactoryDateExtractor()).toBeInstanceOf(LlmDateExtractor);
     delete process.env.METADATA_PROVIDER;
-    process.env.LLM_PROVIDER = 'llm';
+    process.env.LLM_PROVIDER = 'mock';
     expect(createFactoryDateExtractor()).toBeInstanceOf(LlmDateExtractor);
   });
 

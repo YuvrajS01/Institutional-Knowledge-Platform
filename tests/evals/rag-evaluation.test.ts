@@ -1,7 +1,9 @@
 /**
  * Mock RAG evaluation — deterministic, no network (P8-012 + P0-C04).
  *
- * Uses MockEmbeddingProvider + MockLLMProvider (canned grounded answers).
+ * Retrieval runs as it does by default, without an embedding model: the mock's vectors
+ * are random, so ranking by them would measure nothing. Each case is answered twice,
+ * by MockLLMProvider (canned answers) and by quoting the document (no model at all).
  * Thresholds here are mock-only (overall ≥0.6). Production thresholds
  * require tests/evals/rag-evaluation.real.test.ts with EVAL_REAL=1 and
  * real bge-m3 + qwen2:7b (see tests/evals/README.md).
@@ -10,7 +12,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 
 import { Pool } from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { chunkDocument, createMockEmbeddingProvider } from '@ikp/processing';
 
@@ -25,6 +27,7 @@ import { evaluateRag, formatRagMetrics } from './rag-evaluation.runner.js';
 let pool: Pool;
 let identity: SeedIdentity;
 let rag: RagAnswerService;
+let quoting: RagAnswerService;
 let chunksRepo: DocumentChunksRepository;
 let embeddingProvider: ReturnType<typeof createMockEmbeddingProvider>;
 
@@ -74,7 +77,11 @@ beforeAll(async () => {
   registerPool(pool);
   chunksRepo = new DocumentChunksRepository(pool);
   embeddingProvider = createMockEmbeddingProvider();
+  vi.stubEnv('EMBEDDING_PROVIDER', 'none');
   rag = new RagAnswerService(pool);
+  vi.stubEnv('LLM_PROVIDER', 'none');
+  quoting = new RagAnswerService(pool);
+  vi.unstubAllEnvs();
   identity = await seedIdentity(pool, { role: 'INSTITUTION_ADMIN' });
 
   // Seed documents for each RAG case that expects grounded true
@@ -105,11 +112,14 @@ afterAll(async () => {
 });
 
 describe('RAG Evaluation (P8-012)', () => {
-  it('evaluates RAG and meets quality thresholds', async () => {
+  it.each([
+    ['a model', () => rag],
+    ['quotes', () => quoting],
+  ])('meets quality thresholds when answering with %s', async (_name, service) => {
     const metrics = await evaluateRag(
       dataset as unknown as Parameters<typeof evaluateRag>[0],
       async (query: string) => {
-        const result = await rag.answer(
+        const result = await service().answer(
           { institutionId: identity.institutionId, userId: identity.userId, role: 'STUDENT' },
           query,
           { limit: 5 },

@@ -7,8 +7,10 @@ import {
   type DateExtractor,
   type EmbeddingProvider,
   isTextAdequate,
+  MIME_PDF,
   OCR_IMAGE_MIME_TYPES,
   type OCRProvider,
+  rasterizePdf,
   type TextExtractor,
 } from '@ikp/processing';
 import { extractedTextKey, type ObjectStorage } from '@ikp/storage';
@@ -17,11 +19,14 @@ import type { WorkerDbPool } from '../db-pool.js';
 import { DocumentChunksRepository } from './document-chunks.repository.js';
 import { ProcessingRepository } from './processing.repository.js';
 
+/** Reading a page takes a second or two, so a very long scan is only read this far. */
+const MAX_OCR_PAGES = 50;
+
 /**
  * Document processing orchestration (TECH_SPEC §6/§7, P5-004):
  *
  *   load version → verify tenant → download original → extract text
- *   → if inadequate and raster, OCR → chunk → embed → persist extraction
+ *   → if inadequate, OCR images and scanned PDFs → chunk → embed → persist extraction
  *   + chunks/embeddings → write extracted.txt
  *
  * The pipeline is idempotent (already-completed versions are skipped) and
@@ -56,6 +61,11 @@ export class ProcessingService {
     this.dateExtractor = options?.dateExtractor ?? createDateExtractor();
   }
 
+  /** Called once a job has used up its attempts, so that staff are offered "Read again". */
+  async markFailed(data: JobData): Promise<void> {
+    await this.repository.markFailed(data.institution_id, data.version_id);
+  }
+
   async processJob(data: JobData): Promise<void> {
     const { institution_id: institutionId, document_id: documentId, version_id: versionId } = data;
 
@@ -84,6 +94,7 @@ export class ProcessingService {
     let text = extraction.text;
     let ocrStatus = 'NOT_REQUIRED';
     let pageCount = extraction.pageCount;
+    let pages = extraction.pages;
 
     if (!isTextAdequate(text, pageCount)) {
       if (
@@ -97,9 +108,21 @@ export class ProcessingService {
         text = ocr.text || text;
         ocrStatus = 'COMPLETED';
         pageCount = 1;
-      } else {
-        // Scanned/typed PDF with no adequate native text: OCR is required
-        // (rasterization is pending — see docs/BACKLOG.md).
+      } else if (target.mime_type === MIME_PDF) {
+        const read: string[] = [];
+        for await (const image of rasterizePdf(object.body, MAX_OCR_PAGES)) {
+          const ocr = await this.ocrProvider.extract({ buffer: image, mimeType: 'image/png' });
+          read.push(ocr.text.trim());
+        }
+        const readText = read.filter(Boolean).join('\n\n');
+        // A short but typed PDF can already have better text than OCR gives.
+        if (readText.length > text.trim().length) {
+          text = readText;
+          pages = read;
+        }
+        ocrStatus = 'COMPLETED';
+      } else if (text.trim().length === 0) {
+        // An old Word file (.doc) or similar, which nothing here can read.
         ocrStatus = 'REQUIRED';
       }
     }
@@ -118,13 +141,16 @@ export class ProcessingService {
     if (trimmed.length > 0) {
       const rawChunks = this.chunker.chunk({
         text,
-        pages: extraction.pages.length > 0 ? extraction.pages : undefined,
+        pages: pages.length > 0 ? pages : undefined,
         pageCount,
       });
       if (rawChunks.length > 0) {
         const chunkTexts = rawChunks.map((c) => c.content);
-        const embeddings = await this.embeddingProvider.embed(chunkTexts);
-        if (embeddings.length !== rawChunks.length) {
+        const embeddings =
+          this.embeddingProvider.enabled === false
+            ? null
+            : await this.embeddingProvider.embed(chunkTexts);
+        if (embeddings && embeddings.length !== rawChunks.length) {
           throw new Error(
             `Embedding provider returned ${embeddings.length} vectors for ${rawChunks.length} chunks`,
           );
@@ -134,7 +160,7 @@ export class ProcessingService {
           chunk_index: c.chunkIndex,
           content: c.content,
           token_count: c.tokenCount,
-          embedding: embeddings[i] ?? null,
+          embedding: embeddings?.[i] ?? null,
           metadata: {},
         }));
       }

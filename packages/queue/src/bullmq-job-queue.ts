@@ -40,6 +40,9 @@ export class BullMQJobQueue implements JobQueue {
   async enqueue(input: EnqueueJobInput): Promise<void> {
     const queue = this.queueFor(input.name);
     const data = buildJobData(input);
+    // A failed job is kept for inspection, and its id would block a retry.
+    const previous = await queue.getJob(input.jobId);
+    if (previous && (await previous.isFailed())) await previous.remove();
     await queue.add(input.name, data, {
       jobId: input.jobId,
       attempts: input.attempts ?? 3,
@@ -66,6 +69,11 @@ export class BullMQJobQueue implements JobQueue {
     this.queues.clear();
     this.connection.disconnect();
   }
+}
+
+/** Whether a job that just failed will not be attempted again. */
+export function isFinalAttempt(job: Pick<Job, 'attemptsMade' | 'opts' | 'finishedOn'>): boolean {
+  return job.finishedOn !== undefined || job.attemptsMade >= (job.opts.attempts ?? 1);
 }
 
 export interface CreateWorkerOptions extends BullMQJobQueueOptions {

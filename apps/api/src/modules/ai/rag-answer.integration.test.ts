@@ -78,7 +78,7 @@ describe('RagAnswerService (P8-006) — integration', () => {
   it('returns grounded answer with citation for known question', async () => {
     const title = 'Examination Form Submission Notice';
     const query = 'When is the examination form deadline?';
-    const content = query;
+    const content = `${query} Submit it by 18 August 2026.`;
     const docId = await createPublishedDocWithContent(title, content);
 
     const result = await rag.answer(

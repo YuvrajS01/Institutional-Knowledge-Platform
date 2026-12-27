@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 
-import { createTextExtractor, createOcrProvider } from '@ikp/processing';
+import { createTextExtractor, createOcrProvider, MIME_DOCX } from '@ikp/processing';
 import {
   createS3ObjectStorage,
   ensureStorageBucket,
@@ -21,6 +21,24 @@ const STORAGE_CONFIG: S3ObjectStorageConfig = {
   accessKeyId: process.env.S3_ACCESS_KEY ?? 'minioadmin',
   secretAccessKey: process.env.S3_SECRET_KEY ?? 'minioadmin',
 };
+
+/** A .docx with one paragraph. */
+const WORD_FILE =
+  'UEsDBBQAAAAIAHKmm13MVIwQ4QAAAJwBAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbH2QTU7DMBCFr2J5i2KH' +
+  'LhBCSbqAsgQW5QCWM0ks7BnLMw3h9iht6QIV1u/ne3rNdklRzVA4ELb61tRaAXrqA46tft8/V/d62zX7rwys' +
+  'lhSRWz2J5Adr2U+QHBvKgEuKA5XkhA2V0WbnP9wIdlPXd9YTCqBUsnbornmCwR2iqN0igCdsgchaPZ6MK6vV' +
+  'LucYvJNAaGfsf1GqM8EUiEcPTyHzzZKitlcJq/I34Jx7naGU0IN6c0VeXIJW208qve3JHxKgmP9rruykYQge' +
+  'Lvm1LRfywBxwTNFclOQC/uy3x7u7b1BLAwQUAAAACABypptdNlfe3KQAAAAYAQAACwAAAF9yZWxzLy5yZWxz' +
+  'jc+xCsIwFAXQXwlvN2kdRKRpFxG6Sv2AkLy2wSQvJFHr37s4WHFwvVzO5Tbd4h27Y8qWgoSaV8AwaDI2TBIu' +
+  'w2mzh65tzuhUsRTybGNmi3chS5hLiQchsp7Rq8wpYli8Gyl5VTKnNImo9FVNKLZVtRPp04C1yXojIfWmBjY8' +
+  'I/5j0zhajUfSN4+h/Jj4agAbVJqwSHhQMsK8Y754B6JtxOpi+wJQSwMEFAAAAAgAcqabXY3AiXeuAAAA5QAA' +
+  'ABEAAAB3b3JkL2RvY3VtZW50LnhtbEXOvXKEMAwE4FfRuA8mFPlhgOtSJV3yADZ2OM8hySOZAG+f8aVI8221' +
+  'OztcDlzhJ4omptE8Nq2BSDOHRMtovj7fHl7MZRr2PvC8YaQCB66k/T6aaym5t1bna0SnDedIB67fLOiKNiyL' +
+  '3VlCFp6jaqIFV9u17ZNFl8jUSc/hrJkrUinTe/Li5ATPfFPATQv4CBLLJhQD+BNe4cOd0LXdczPYWqnK3Xz3' +
+  'b9b+X55+AVBLAQIUAxQAAAAIAHKmm13MVIwQ4QAAAJwBAAATAAAAAAAAAAAAAACAAQAAAABbQ29udGVudF9U' +
+  'eXBlc10ueG1sUEsBAhQDFAAAAAgAcqabXTZX3tykAAAAGAEAAAsAAAAAAAAAAAAAAIABEgEAAF9yZWxzLy5y' +
+  'ZWxzUEsBAhQDFAAAAAgAcqabXY3AiXeuAAAA5QAAABEAAAAAAAAAAAAAAIAB3wEAAHdvcmQvZG9jdW1lbnQu' +
+  'eG1sUEsFBgAAAAADAAMAuQAAALwCAAAAAA==';
 
 let pool: Pool;
 let storage: ReturnType<typeof createS3ObjectStorage>;
@@ -179,18 +197,36 @@ describe('document processing orchestration', () => {
     expect(Number(row.page_count)).toBe(1);
   }, 90_000);
 
-  it('marks scanned/typed PDFs with inadequate text as requiring OCR', async () => {
-    const document = await PDFDocument.create();
-    document.addPage([400, 600]); // no text layer → like a scan
-    const pdf = Buffer.from(await document.save());
-    const seed = await seedVersion(pdf, 'application/pdf');
+  it('keeps the text of a short typed PDF after trying OCR', async () => {
+    const seed = await seedVersion(await buildPdf(['Holiday 5 May']), 'application/pdf');
 
     await service.processJob(jobFor(seed));
 
     const row = await versionRow(seed.versionId);
     expect(row.processing_status).toBe('COMPLETED');
-    expect(row.ocr_status).toBe('REQUIRED');
+    expect(row.ocr_status).toBe('COMPLETED');
+    expect(String(row.extracted_text)).toMatch(/Holiday 5 May/i);
+  }, 60_000);
+
+  it('reads Word files', async () => {
+    const seed = await seedVersion(Buffer.from(WORD_FILE, 'base64'), MIME_DOCX);
+
+    await service.processJob(jobFor(seed));
+
+    const row = await versionRow(seed.versionId);
+    expect(row.ocr_status).toBe('NOT_REQUIRED');
+    expect(row.extracted_text).toBe('Library books must be returned by 9 May 2027.');
   });
+
+  it('marks a version as failed, but never one that was already read', async () => {
+    const seed = await seedVersion(await buildPdf(['Short']), 'application/pdf');
+    await service.markFailed(jobFor(seed));
+    expect((await versionRow(seed.versionId)).processing_status).toBe('FAILED');
+
+    await service.processJob(jobFor(seed));
+    await service.markFailed(jobFor(seed));
+    expect((await versionRow(seed.versionId)).processing_status).toBe('COMPLETED');
+  }, 60_000);
 
   it('rejects jobs whose version is not in the tenant', async () => {
     const pdf = await buildPdf(['Tenant Scoped']);

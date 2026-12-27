@@ -76,6 +76,24 @@ export class DatesService {
       }),
     );
 
+    // Narrowed here as well as below, so that the limit counts only documents with a date in range.
+    const bounds: string[] = [];
+    for (const [operator, date] of [
+      ['>=', fromDate],
+      ['<=', toDate],
+    ] as const) {
+      if (!date) continue;
+      params.push(date.toISOString().slice(0, 10));
+      bounds.push(
+        `left(COALESCE(entry->>'isoDate', entry->>'iso_date'), 10) ${operator} $${params.length}`,
+      );
+    }
+    if (bounds.length > 0) {
+      conditions.push(
+        `EXISTS (SELECT 1 FROM jsonb_array_elements(m.extracted_dates) entry WHERE ${bounds.join(' AND ')})`,
+      );
+    }
+
     const sql = `
       SELECT
         d.id as document_id,
@@ -89,7 +107,7 @@ export class DatesService {
       JOIN document_metadata m ON m.document_id = d.id
       WHERE ${conditions.join(' AND ')}
       ORDER BY d.published_at DESC
-      LIMIT 100
+      LIMIT 1000
     `;
 
     const result = await this.pool.query(sql, params);

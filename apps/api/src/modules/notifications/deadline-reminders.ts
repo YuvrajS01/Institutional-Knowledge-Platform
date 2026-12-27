@@ -19,8 +19,7 @@ export interface DeadlineReminderResult {
  * Deadline reminder jobs (P7-006) — finds upcoming important dates
  * (within `daysAhead`) and creates notifications for relevant users.
  *
- * Intended to be run periodically (e.g., via BullMQ cron or daily worker).
- * For MVP, it is a simple service method that can be invoked via API or worker.
+ * Run every hour by `startReminderSchedule`.
  */
 export class DeadlineReminders {
   private readonly datesService: DatesService;
@@ -43,7 +42,7 @@ export class DeadlineReminders {
   /**
    * Run reminder check for a given institution.
    * Finds dates in [now, now + daysAhead] and notifies relevant users.
-   * Deduplicates by checking if a notification for the same entity already exists today.
+   * Each member is reminded once about each date.
    */
   async runForInstitution(
     institutionId: string,
@@ -84,42 +83,24 @@ export class DeadlineReminders {
         audience: audience as DocumentAudience | null,
       });
 
-      for (const member of recipients) {
-        // Deduplicate: skip if already notified today for this document+date
-        const existing = await this.pool.query(
-          `SELECT 1 FROM notifications
-           WHERE user_id = $1 AND institution_id = $2 AND entity_id = $3 AND created_at::date = CURRENT_DATE
-           LIMIT 1`,
-          [member.userId, institutionId, entry.source_document_id],
-        );
-        if ((existing.rows as unknown[]).length > 0) {
-          skipped++;
-          continue;
-        }
-
-        const dateLabel = new Date(entry.date).toLocaleDateString('en-IN', {
-          day: 'numeric',
-          month: 'short',
-          year: 'numeric',
-        });
-        const title = `Reminder: ${entry.label ?? entry.title} — ${dateLabel}`;
-        const body =
-          `${entry.title} is on ${dateLabel}. Source: ${entry.source_document_title}. ${entry.context ?? entry.raw}`.slice(
-            0,
-            500,
-          );
-
-        await this.notifications.notify({
-          institutionId,
-          userId: member.userId,
-          type: 'WARNING',
-          title,
-          body,
-          entityType: 'document',
-          entityId: entry.source_document_id,
-        });
-        notified++;
-      }
+      // Dates have no time of day, so they must not shift with the server's time zone.
+      const day = new Date(entry.date).toLocaleDateString('en-IN', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+        timeZone: 'UTC',
+      });
+      const label = entry.label ?? 'Important date';
+      const created = await this.notifications.notifyAboutDocument({
+        institutionId,
+        userIds: recipients.map((member) => member.userId),
+        type: 'WARNING',
+        title: `${label.charAt(0).toUpperCase()}${label.slice(1)}: ${day}`,
+        body: `${entry.source_document_title}. ${entry.context ?? ''}`.trim().slice(0, 500),
+        documentId: entry.source_document_id,
+      });
+      notified += created;
+      skipped += recipients.length - created;
     }
 
     return { checked: upcoming.length, notified, skipped };

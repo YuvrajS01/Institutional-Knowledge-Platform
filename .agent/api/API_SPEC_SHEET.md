@@ -599,10 +599,15 @@ Ask a source-grounded question.
     "answer": "I couldn't find an official institutional document confirming this.",
     "grounded": false,
     "confidence": "low",
+    "source": "quote",
     "citations": []
   }
 }
 ```
+
+`source` is `quote` when the answer is copied word for word from the cited document (no language
+model is configured, or it could not be reached) and `model` when a language model wrote it. An
+answer with a number that is not in the documents is replaced by the unsupported answer.
 
 ---
 
@@ -764,28 +769,54 @@ Admin-only.
 
 # 16. Users
 
+All of these need `users.manage` and act only on members of the current institution.
+
 ## GET /admin/users
 
-Query:
-```text
-search=
-role=
-department_id=
-status=
-page=
-limit=
-```
+Query: `search` (name or email), `role`, `department_id`, `page`, `limit` (at most 100).
 
-## PATCH /admin/users/{user_id}
+## POST /admin/users
 
-Example:
+Adds 1 to 50 people. Each is handled separately, so the response is `200` even if some are refused.
 
 ```json
 {
-  "role": "DEPARTMENT_ADMIN",
-  "department_id": "uuid"
+  "users": [
+    { "name": "Asha Rao", "email": "asha@example.edu", "role": "STUDENT", "department_id": "uuid", "course": "B.Tech", "semester": 6 }
+  ]
 }
 ```
+
+```json
+{
+  "data": [
+    { "email": "asha@example.edu", "outcome": "created", "user_id": "uuid", "temporary_password": "shown once" }
+  ]
+}
+```
+
+`outcome` is `created`, `added` (had an account already and keeps its password), `already_member`
+or `invalid` (with `message`).
+
+## PATCH /admin/users/{user_id}
+
+Changes any of `role`, `department_id`, `course`, `semester`; `null` clears the last three. Admins
+cannot change their own role, and only platform admins can manage platform admins.
+
+## DELETE /admin/users/{user_id}
+
+Ends the membership. The account and anything they published stay. Not possible for yourself.
+
+## POST /admin/users/{user_id}/reset-password
+
+Returns a new `temporary_password` and signs them out. `409` if they also belong to another
+institution, because the password opens that one too.
+
+## POST /auth/change-password
+
+`{ "current_password", "new_password" }`, at least 10 characters. Signs out other devices and
+returns new tokens. `GET /auth/me` has `must_change_password` while a temporary password is in use.
+The web app then allows nothing else; the API does not enforce it.
 
 ---
 

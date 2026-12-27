@@ -64,10 +64,15 @@ export class TesseractOcrProvider implements OCRProvider {
     return createWorker(language, 1, {
       langPath: this.options.langPath,
       workerPath: this.workerPath,
+      // Local files need no cache, and the working folder may not be writable.
+      ...(this.options.langPath && { cacheMethod: 'none' }),
     });
   }
 }
 
 export function createOcrProvider(): OCRProvider {
-  return new TesseractOcrProvider();
+  return new TesseractOcrProvider({
+    language: process.env.OCR_LANGUAGES || undefined,
+    langPath: process.env.OCR_LANG_PATH || undefined,
+  });
 }

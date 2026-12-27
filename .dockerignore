@@ -1,0 +1,13 @@
+**/node_modules
+**/dist
+**/.next
+**/*.tsbuildinfo
+**/.env*
+.git
+.github
+.agent
+docs
+tests
+backups
+coverage
+*.traineddata

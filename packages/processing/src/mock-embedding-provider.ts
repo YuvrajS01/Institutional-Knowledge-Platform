@@ -1,11 +1,15 @@
 import { createHash } from 'node:crypto';
 
 import {
+  DisabledEmbeddingProvider,
   EMBEDDING_DIMENSIONS_BGE_M3,
   type EmbeddingProvider,
   type EmbeddingProviderOptions,
 } from './embedding.js';
-import { LocalEmbeddingProvider, type LocalEmbeddingProviderOptions } from './local-embedding-provider.js';
+import {
+  LocalEmbeddingProvider,
+  type LocalEmbeddingProviderOptions,
+} from './local-embedding-provider.js';
 
 /**
  * Deterministic mock embedding provider for tests and local development
@@ -84,8 +88,12 @@ export function createEmbeddingProvider(options?: EmbeddingFactoryOptions): Embe
     options?.provider ??
     process.env.EMBEDDING_PROVIDER ??
     (process.env.EMBEDDING_PROVIDER_TYPE as string | undefined) ??
-    'mock'
+    'none'
   ).toLowerCase();
+
+  if (envProvider === 'none') {
+    return new DisabledEmbeddingProvider();
+  }
 
   const isLocal =
     envProvider === 'local' ||
@@ -98,8 +106,10 @@ export function createEmbeddingProvider(options?: EmbeddingFactoryOptions): Embe
     const dimensions =
       options?.dimensions ??
       (process.env.EMBEDDING_DIMENSIONS ? Number(process.env.EMBEDDING_DIMENSIONS) : undefined);
-    const modelName = options?.modelName ?? process.env.EMBEDDING_MODEL ?? process.env.EMBEDDING_MODEL_NAME;
-    const baseUrl = options?.baseUrl ?? process.env.EMBEDDING_BASE_URL ?? process.env.EMBEDDING_API_URL;
+    const modelName =
+      options?.modelName ?? process.env.EMBEDDING_MODEL ?? process.env.EMBEDDING_MODEL_NAME;
+    const baseUrl =
+      options?.baseUrl ?? process.env.EMBEDDING_BASE_URL ?? process.env.EMBEDDING_API_URL;
     const endpoint = options?.endpoint ?? process.env.EMBEDDING_ENDPOINT;
 
     return new LocalEmbeddingProvider({
@@ -111,5 +121,11 @@ export function createEmbeddingProvider(options?: EmbeddingFactoryOptions): Embe
     });
   }
 
+  if (envProvider !== 'mock' && envProvider !== 'test') {
+    throw new Error(`Unknown EMBEDDING_PROVIDER "${envProvider}". Use "none" or "local".`);
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('EMBEDDING_PROVIDER=mock returns random vectors and cannot run in production.');
+  }
   return createMockEmbeddingProvider(options);
 }

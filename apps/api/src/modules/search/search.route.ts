@@ -149,6 +149,7 @@ export async function registerSearchRoutes(
             department_id: r.department_id,
             score: Number(r.hybrid_score.toFixed(4)),
             summary: null,
+            snippet: r.snippet,
             match_reasons: r.match_reasons,
             published_at: r.published_at ? r.published_at.toISOString() : null,
             is_current: r.status === 'PUBLISHED',

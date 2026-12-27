@@ -19,6 +19,8 @@ export interface MeResponse {
   id: string;
   name: string;
   email: string;
+  /** Their password was set by an admin and has not been changed yet. */
+  must_change_password: boolean;
   memberships: MembershipView[];
 }
 

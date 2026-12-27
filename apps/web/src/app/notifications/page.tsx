@@ -48,7 +48,7 @@ export default function NotificationsPage() {
         <LoadingRows />
       ) : items.length === 0 ? (
         <EmptyState title="No notifications yet">
-          Deadline reminders for documents that concern you will appear here.
+          You’ll hear about new documents and coming deadlines that concern you here.
         </EmptyState>
       ) : (
         <ul className="max-w-3xl divide-y divide-line border-y border-line">

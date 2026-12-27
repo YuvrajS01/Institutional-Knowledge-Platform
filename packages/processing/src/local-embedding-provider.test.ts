@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { EMBEDDING_DIMENSIONS_BGE_M3 } from './embedding.js';
-import { LocalEmbeddingProvider, createLocalEmbeddingProvider } from './local-embedding-provider.js';
+import {
+  LocalEmbeddingProvider,
+  createLocalEmbeddingProvider,
+} from './local-embedding-provider.js';
 import { createEmbeddingProvider } from './mock-embedding-provider.js';
 
 function makeEmbedding(dim: number, fill: number): number[] {
@@ -65,7 +68,9 @@ describe('LocalEmbeddingProvider', () => {
 
   it('returns empty array for empty batch without calling fetch', async () => {
     const fetchMock = vi.fn(async () => mockOllamaResponse([]));
-    const provider = new LocalEmbeddingProvider({ fetchImpl: fetchMock as unknown as typeof fetch });
+    const provider = new LocalEmbeddingProvider({
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
     const result = await provider.embed([]);
     expect(result).toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
@@ -75,7 +80,10 @@ describe('LocalEmbeddingProvider', () => {
     const dim = 8;
     const embedding = makeEmbedding(dim, 0.5);
     const fetchMock = vi.fn(async () => mockOllamaResponse([embedding]));
-    const provider = new LocalEmbeddingProvider({ dimensions: dim, fetchImpl: fetchMock as unknown as typeof fetch });
+    const provider = new LocalEmbeddingProvider({
+      dimensions: dim,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
 
     const result = await provider.embed(['', '   ', 'Valid text']);
 
@@ -146,7 +154,10 @@ describe('LocalEmbeddingProvider', () => {
 
     const vectors = await provider.embed(['Hello', 'World']);
     expect(vectors).toEqual([e1, e2]);
-    expect(fetchMock).toHaveBeenCalledWith('http://localhost:8000/v1/embeddings', expect.anything());
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://localhost:8000/v1/embeddings',
+      expect.anything(),
+    );
   });
 
   it('handles legacy single embedding shape for single input', async () => {
@@ -201,19 +212,27 @@ describe('LocalEmbeddingProvider', () => {
           statusText: 'Internal Server Error',
         }),
     );
-    const provider = new LocalEmbeddingProvider({ fetchImpl: fetchMock as unknown as typeof fetch });
+    const provider = new LocalEmbeddingProvider({
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
     await expect(provider.embed(['test'])).rejects.toThrow(/Embedding request failed.*500/);
   });
 
   it('throws on dimension mismatch', async () => {
     const fetchMock = vi.fn(async () => mockOllamaResponse([[0.1, 0.2]])); // 2 dims but expects 4
-    const provider = new LocalEmbeddingProvider({ dimensions: 4, fetchImpl: fetchMock as unknown as typeof fetch });
+    const provider = new LocalEmbeddingProvider({
+      dimensions: 4,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
     await expect(provider.embed(['test'])).rejects.toThrow(/dimension mismatch/i);
   });
 
   it('throws on non-finite values', async () => {
     const fetchMock = vi.fn(async () => mockOllamaResponse([[NaN, 0.2, 0.3, 0.4]]));
-    const provider = new LocalEmbeddingProvider({ dimensions: 4, fetchImpl: fetchMock as unknown as typeof fetch });
+    const provider = new LocalEmbeddingProvider({
+      dimensions: 4,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
     await expect(provider.embed(['test'])).rejects.toThrow(/non-finite/);
   });
 
@@ -225,7 +244,9 @@ describe('LocalEmbeddingProvider', () => {
           headers: { 'Content-Type': 'application/json' },
         }),
     );
-    const provider = new LocalEmbeddingProvider({ fetchImpl: fetchMock as unknown as typeof fetch });
+    const provider = new LocalEmbeddingProvider({
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
     await expect(provider.embed(['test'])).rejects.toThrow(/Unexpected embedding response/);
   });
 
@@ -280,7 +301,10 @@ describe('LocalEmbeddingProvider', () => {
     const dim = 4;
     const embedding = [0.1, 0.2, 0.3, 0.4];
     const fetchMock = vi.fn(async () => mockOllamaResponse([embedding]));
-    const provider = createLocalEmbeddingProvider({ dimensions: dim, fetchImpl: fetchMock as unknown as typeof fetch });
+    const provider = createLocalEmbeddingProvider({
+      dimensions: dim,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
     expect(provider.modelName()).toBe('bge-m3');
     const vectors = await provider.embed(['test']);
     expect(vectors[0]).toEqual(embedding);
@@ -292,7 +316,10 @@ describe('LocalEmbeddingProvider', () => {
     const e2 = [0.5, 0.6, 0.7, 0.8];
     const e3 = [0.9, 1.0, 1.1, 1.2];
     const fetchMock = vi.fn(async () => mockOllamaResponse([e1, e2, e3]));
-    const provider = new LocalEmbeddingProvider({ dimensions: dim, fetchImpl: fetchMock as unknown as typeof fetch });
+    const provider = new LocalEmbeddingProvider({
+      dimensions: dim,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
 
     const vectors = await provider.embed(['first', '', 'second', '   ', 'third']);
     expect(vectors).toHaveLength(5);
@@ -312,10 +339,20 @@ describe('createEmbeddingProvider factory switch', () => {
     vi.restoreAllMocks();
   });
 
-  it('returns mock by default', async () => {
+  it('has no model by default, instead of storing made-up vectors', async () => {
     delete process.env.EMBEDDING_PROVIDER;
     const provider = createEmbeddingProvider();
-    expect(provider.modelName()).toBe('mock-bge-m3');
+    expect(provider.enabled).toBe(false);
+    await expect(provider.embed(['text'])).rejects.toThrow('EMBEDDING_PROVIDER');
+  });
+
+  it('refuses the mock in production, and unknown names anywhere', () => {
+    process.env.EMBEDDING_PROVIDER = 'bge';
+    expect(() => createEmbeddingProvider()).toThrow('Unknown EMBEDDING_PROVIDER');
+    process.env.EMBEDDING_PROVIDER = 'mock';
+    vi.stubEnv('NODE_ENV', 'production');
+    expect(() => createEmbeddingProvider()).toThrow('cannot run in production');
+    vi.unstubAllEnvs();
   });
 
   it('returns local provider when EMBEDDING_PROVIDER=local', () => {

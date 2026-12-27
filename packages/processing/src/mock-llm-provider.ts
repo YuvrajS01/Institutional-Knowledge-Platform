@@ -79,7 +79,7 @@ export class MockLLMProvider implements LLMProvider {
       // Deterministic hash-based fact to make responses distinct per prompt but grounded
       const hash = createHash('sha256').update(prompt).digest('hex').slice(0, 8);
       return {
-        text: `According to the institutional document, the deadline is 18 August 2026. [hash:${hash}]`,
+        text: `According to the institutional document, the deadline is 18 August 2026 [1]. [hash:h${hash}]`,
         model: this._modelName,
         usage: {
           promptTokens: Math.ceil(prompt.length / 4),
@@ -110,11 +110,22 @@ export function createMockLLMProvider(options?: LLMProviderOptions): LLMProvider
 export type LLMFactoryOptions = LLMProviderOptions &
   LocalLLMProviderOptions & { provider?: string };
 
+/** Whether a language model has been configured. Without one, answers are quoted instead. */
+export function isLLMConfigured(): boolean {
+  return (process.env.LLM_PROVIDER ?? 'none').toLowerCase() !== 'none';
+}
+
 export function createLLMProvider(options?: LLMFactoryOptions): LLMProvider {
-  const provider = (options?.provider ?? process.env.LLM_PROVIDER ?? 'mock').toLowerCase();
+  const provider = (options?.provider ?? process.env.LLM_PROVIDER ?? 'none').toLowerCase();
   const isMock = provider === 'mock' || provider === 'test';
 
+  if (provider === 'none') {
+    throw new Error('No language model is configured. Set LLM_PROVIDER.');
+  }
   if (isMock) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('LLM_PROVIDER=mock returns made-up answers and cannot run in production.');
+    }
     return createMockLLMProvider(options ?? {});
   }
 
@@ -146,8 +157,12 @@ export function createLLMProvider(options?: LLMFactoryOptions): LLMProvider {
     provider === 'cloud-anthropic';
 
   if (isCloud) {
-    return new CloudLLMProvider(options as unknown as import('./cloud-llm-provider.js').CloudLLMProviderOptions);
+    return new CloudLLMProvider(
+      options as unknown as import('./cloud-llm-provider.js').CloudLLMProviderOptions,
+    );
   }
 
-  throw new Error(`LLM provider "${provider}" not yet implemented. Use "mock", "local", or "cloud".`);
+  throw new Error(
+    `LLM provider "${provider}" not yet implemented. Use "mock", "local", or "cloud".`,
+  );
 }

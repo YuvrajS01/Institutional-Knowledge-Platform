@@ -40,11 +40,11 @@ export function createDateExtractor(
     return new HeuristicDateExtractor();
   }
 
-  const llmProviderAlias = provider === 'llm' ? (process.env.LLM_PROVIDER ?? 'mock') : provider;
+  const llmProviderAlias = provider === 'llm' ? (process.env.LLM_PROVIDER ?? 'none') : provider;
   const llmProvider =
     options?.llmProvider ??
     createLLMProvider({
-      provider: llmProviderAlias === 'llm' ? 'mock' : llmProviderAlias,
+      provider: llmProviderAlias === 'llm' ? 'none' : llmProviderAlias,
     });
 
   return new LlmDateExtractor({ ...options, llmProvider });

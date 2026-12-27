@@ -37,6 +37,7 @@ export class AuditLogService {
       rows: rows.map((row) => ({
         id: row.id,
         actor_user_id: row.actor_user_id,
+        actor_name: row.actor_name,
         action: row.action as AuditAction,
         entity_type: row.entity_type,
         entity_id: row.entity_id,
@@ -51,6 +52,7 @@ export class AuditLogService {
 export interface AuditLogRowView {
   id: string;
   actor_user_id: string;
+  actor_name: string;
   action: AuditAction;
   entity_type: string;
   entity_id: string;

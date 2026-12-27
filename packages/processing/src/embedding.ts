@@ -12,6 +12,9 @@ export const EMBEDDING_DIMENSIONS_BGE_M3 = 1024;
 export const EMBEDDING_DIMENSIONS_MINILM = 384;
 
 export interface EmbeddingProvider {
+  /** False when no model is configured: there are no vectors to store or search. */
+  readonly enabled?: boolean;
+
   /** Human-readable model identifier, e.g. "BAAI/bge-m3" or "mock". */
   modelName(): string;
 
@@ -28,6 +31,20 @@ export interface EmbeddingProvider {
    *   supports cosine via `<=>`).
    */
   embed(texts: string[]): Promise<number[][]>;
+}
+
+/** Used when no embedding model is configured. Search then relies on keywords alone. */
+export class DisabledEmbeddingProvider implements EmbeddingProvider {
+  readonly enabled = false;
+  modelName(): string {
+    return 'none';
+  }
+  dimensions(): number {
+    return EMBEDDING_DIMENSIONS_BGE_M3;
+  }
+  async embed(): Promise<number[][]> {
+    throw new Error('No embedding model is configured. Set EMBEDDING_PROVIDER.');
+  }
 }
 
 export interface EmbeddingProviderOptions {

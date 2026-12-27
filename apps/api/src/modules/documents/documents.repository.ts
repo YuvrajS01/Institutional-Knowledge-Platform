@@ -2,6 +2,7 @@ import type { DocumentStatus, DocumentType } from '@ikp/shared';
 import { audienceCondition, type Viewer } from '../../common/auth/document-access.js';
 import type { DbPool } from '../../infrastructure/db/db-pool.js';
 import { TenantRepository } from '../../infrastructure/db/tenant-repository.js';
+import { withoutQuestionWords } from '../search/question-words.js';
 
 export interface DocumentRow {
   id: string;
@@ -74,6 +75,16 @@ export interface DocumentListItem {
   tags: unknown[];
   created_at: Date;
   updated_at: Date;
+}
+
+export interface LexicalSearchResult extends DocumentListItem {
+  lexical_score: number;
+  version_id: string | null;
+  /** The best matching passage. Null when only the title matched. */
+  chunk_id: string | null;
+  page_number: number | null;
+  content: string | null;
+  snippet: string | null;
 }
 
 function mapDocumentRow(row: Record<string, unknown>): DocumentRow {
@@ -241,6 +252,13 @@ export class DocumentsRepository extends TenantRepository {
     return row ? mapDocumentRow(row as Record<string, unknown>) : null;
   }
 
+  /**
+   * Keyword search over titles and document text.
+   *
+   * People describe what they remember, so not every word has to match: a
+   * document qualifies when its title and best passage together contain more than
+   * half of the words asked for, and ranks by how many they contain.
+   */
   async lexicalSearch(
     institutionId: string,
     query: string,
@@ -248,7 +266,7 @@ export class DocumentsRepository extends TenantRepository {
       limit?: number;
       offset?: number;
     },
-  ): Promise<Array<DocumentListItem & { lexical_score: number; version_id: string | null }>> {
+  ): Promise<LexicalSearchResult[]> {
     const tenantId = this.tenantId(institutionId);
     const trimmed = query.trim();
     if (!trimmed) {
@@ -257,57 +275,85 @@ export class DocumentsRepository extends TenantRepository {
     const limit = Math.min(Math.max(options.limit ?? 20, 1), 100);
     const offset = Math.max(options.offset ?? 0, 0);
 
-    // Build base filter without search, then add lexical where + ts_rank
-    const baseFilter: Omit<DocumentListFilter, 'limit' | 'offset' | 'sort'> = {
-      department_id: options.department_id,
-      document_type: options.document_type,
-      statuses: options.statuses,
-      academic_year: options.academic_year,
-      course: options.course,
-      semester: options.semester,
-      tag: options.tag,
-      published_from: options.published_from,
-      published_to: options.published_to,
-      viewer: options.viewer,
-    };
-    const built = this.buildListQuery({ ...baseFilter, search: undefined } as DocumentListFilter);
+    const built = this.buildListQuery(options);
     built.where.push(this.tenantCondition('d', 1));
     const params: unknown[] = [tenantId, ...built.params];
+    const bind = (value: unknown) => `$${params.push(value)}`;
+    const text = bind(withoutQuestionWords(trimmed));
+    const titlePattern = bind(`%${trimmed.replace(/[\\%_]/g, '\\$&')}%`);
 
-    // Lexical params: search text for plainto_tsquery and ILIKE fallback
-    const tsQueryIdx = params.length + 1;
-    const ilikeIdx = params.length + 2;
-    params.push(trimmed, `%${trimmed}%`);
-    built.where.push(
-      `(d.search_vector @@ plainto_tsquery('english', $${tsQueryIdx}) OR d.title ILIKE $${ilikeIdx})`,
-    );
-
-    params.push(limit, offset);
-    const limitIdx = params.length - 1;
-    const offsetIdx = params.length;
+    const wordsFoundIn = (vector: string) =>
+      `(SELECT count(*) FROM words WHERE EXISTS (
+          SELECT 1 FROM unnest(tsvector_to_array(${vector})) lexeme
+          WHERE lexeme = word OR (is_prefix AND starts_with(lexeme, word))))`;
 
     const result = await this.pool.query(
-      `SELECT
-         d.id, d.title, d.slug, d.document_type, d.status, d.department_id,
-         d.published_at, d.effective_from, d.effective_to, d.created_at, d.updated_at,
-         d.current_version_id AS version_id,
-         COALESCE(d.current_version_id, (SELECT v.id FROM document_versions v WHERE v.document_id = d.id ORDER BY v.version_number DESC LIMIT 1)) AS resolved_version_id,
-         dept.name AS department_name,
-         m.academic_year, m.course, m.semester, m.tags,
-         ts_rank(d.search_vector, plainto_tsquery('english', $${tsQueryIdx})) AS lexical_score
-       FROM documents d
-       LEFT JOIN departments dept ON dept.id = d.department_id
-       LEFT JOIN document_metadata m ON m.document_id = d.id
-       WHERE ${built.where.join(' AND ')}
-       ORDER BY lexical_score DESC, d.created_at DESC
-       LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+      // Longer words also match as beginnings, so "exam" finds "examination".
+      `WITH words AS (
+         SELECT word, word ~ '^[^0-9]{4,}$' AS is_prefix
+         FROM unnest(tsvector_to_array(to_tsvector('english', ${text}))) word
+       ),
+       asked AS (
+         SELECT
+           (SELECT count(*) FROM words) AS asked_count,
+           (SELECT string_agg(quote_literal(word) || CASE WHEN is_prefix THEN ':*' ELSE '' END, ' | ')
+            FROM words)::tsquery AS any_word
+       ),
+       matched AS (
+         SELECT
+           d.id, d.title, d.slug, d.document_type, d.status, d.department_id,
+           d.published_at, d.effective_from, d.effective_to, d.created_at, d.updated_at,
+           dept.name AS department_name,
+           m.academic_year, m.course, m.semester, m.tags,
+           COALESCE(d.current_version_id, latest.id) AS resolved_version_id,
+           passage.id AS chunk_id, passage.content, passage.page_number,
+           d.title ILIKE ${titlePattern} AS title_contains,
+           asked.asked_count,
+           ${wordsFoundIn("d.search_vector || COALESCE(passage.search_vector, ''::tsvector)")} AS found_count,
+           ts_rank(d.search_vector || COALESCE(passage.search_vector, ''::tsvector),
+                   asked.any_word) AS rank,
+           CASE WHEN passage.id IS NOT NULL THEN
+             ts_headline('english', passage.content, asked.any_word,
+               'StartSel="", StopSel="", MaxWords=32, MinWords=16, MaxFragments=1')
+           END AS snippet
+         FROM asked
+         CROSS JOIN documents d
+         LEFT JOIN departments dept ON dept.id = d.department_id
+         LEFT JOIN document_metadata m ON m.document_id = d.id
+         LEFT JOIN LATERAL (
+           SELECT v.id FROM document_versions v
+           WHERE v.document_id = d.id ORDER BY v.version_number DESC LIMIT 1
+         ) latest ON TRUE
+         LEFT JOIN LATERAL (
+           SELECT c.id, c.content, c.page_number, c.search_vector
+           FROM document_chunks c
+           WHERE c.document_version_id = COALESCE(d.current_version_id, latest.id)
+             AND c.search_vector @@ asked.any_word
+           ORDER BY ${wordsFoundIn('c.search_vector')} DESC,
+                    ts_rank(c.search_vector, asked.any_word) DESC, c.chunk_index
+           LIMIT 1
+         ) passage ON TRUE
+         WHERE ${built.where.join(' AND ')}
+           AND (d.search_vector @@ asked.any_word OR passage.id IS NOT NULL
+                OR d.title ILIKE ${titlePattern})
+       )
+       SELECT *,
+         (CASE WHEN asked_count > 0 THEN found_count::float / asked_count ELSE 0 END)
+           + rank + (CASE WHEN title_contains THEN 1 ELSE 0 END) AS lexical_score
+       FROM matched
+       WHERE title_contains OR found_count * 2 > asked_count
+       ORDER BY lexical_score DESC, created_at DESC
+       LIMIT ${bind(limit)} OFFSET ${bind(offset)}`,
       params,
     );
-    return result.rows.map((row) => ({
-      ...mapDocumentListItem(row as Record<string, unknown>),
-      lexical_score: Number((row as { lexical_score: number }).lexical_score),
-      version_id: ((row as { resolved_version_id: string | null }).resolved_version_id ??
-        (row as { version_id: string | null }).version_id) as string | null,
+    return result.rows.map((row: Record<string, unknown>) => ({
+      ...mapDocumentListItem(row),
+      lexical_score: Number(row.lexical_score),
+      version_id: (row.resolved_version_id as string | null) ?? null,
+      chunk_id: (row.chunk_id as string | null) ?? null,
+      page_number: (row.page_number as number | null) ?? null,
+      content: (row.content as string | null) ?? null,
+      snippet: (row.snippet as string | null) ?? null,
     }));
   }
 

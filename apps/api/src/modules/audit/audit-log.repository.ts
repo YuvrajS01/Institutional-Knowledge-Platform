@@ -24,6 +24,7 @@ export interface AuditLogListFilter {
 export interface AuditLogRow {
   id: string;
   actor_user_id: string;
+  actor_name: string;
   action: string;
   entity_type: string;
   entity_id: string;
@@ -35,6 +36,7 @@ function mapAuditRow(row: Record<string, unknown>): AuditLogRow {
   return {
     id: row.id as string,
     actor_user_id: row.actor_user_id as string,
+    actor_name: row.actor_name as string,
     action: row.action as string,
     entity_type: row.entity_type as string,
     entity_id: row.entity_id as string,
@@ -96,8 +98,10 @@ export class AuditLogRepository extends TenantRepository {
 
     params.push(filter.limit, filter.offset);
     const result = await this.pool.query(
-      `SELECT id, actor_user_id, action, entity_type, entity_id, metadata, created_at
+      `SELECT a.id, a.actor_user_id, u.name AS actor_name, a.action, a.entity_type, a.entity_id,
+              a.metadata, a.created_at
        FROM audit_logs a
+       JOIN users u ON u.id = a.actor_user_id
        WHERE ${where.join(' AND ')}
        ORDER BY a.created_at DESC
        LIMIT $${params.length - 1} OFFSET $${params.length}`,

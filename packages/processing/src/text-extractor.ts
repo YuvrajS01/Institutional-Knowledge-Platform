@@ -1,7 +1,8 @@
 export const MIME_PDF = 'application/pdf';
 export const MIME_PLAIN_TEXT = 'text/plain';
+export const MIME_DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
-export type ExtractionMethod = 'native' | 'plaintext' | 'none';
+export type ExtractionMethod = 'native' | 'plaintext' | 'docx' | 'none';
 
 export interface TextExtractionResult {
   text: string;

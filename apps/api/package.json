@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "db:migrate": "node --env-file-if-exists=../../.env node_modules/node-pg-migrate/bin/node-pg-migrate.js up -m ../../infra/migrations",
     "db:migrate:down": "node --env-file-if-exists=../../.env node_modules/node-pg-migrate/bin/node-pg-migrate.js down -m ../../infra/migrations",
+    "create-institution": "tsx src/cli/create-institution.ts",
     "db:seed": "tsx ../../infra/scripts/seed.ts"
   },
   "dependencies": {

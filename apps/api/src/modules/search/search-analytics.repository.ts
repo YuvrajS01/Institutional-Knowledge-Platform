@@ -74,8 +74,13 @@ export class SearchAnalyticsRepository extends TenantRepository {
     const limit = Math.min(Math.max(options.limit ?? 10, 1), 100);
     const result = await this.pool.query(
       `SELECT query, COUNT(*)::int AS count, MAX(created_at) AS last_searched_at
-       FROM search_analytics
-       WHERE institution_id = $1 AND results_count = 0
+       FROM (
+         SELECT query, created_at FROM search_analytics
+         WHERE institution_id = $1 AND results_count = 0
+         UNION ALL
+         -- Searches that returned something, but not what the member wanted.
+         SELECT query, created_at FROM unresolved_searches WHERE institution_id = $1
+       ) searches
        GROUP BY query
        ORDER BY count DESC, last_searched_at DESC
        LIMIT $2`,
