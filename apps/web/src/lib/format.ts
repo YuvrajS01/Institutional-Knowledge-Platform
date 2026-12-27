@@ -81,3 +81,25 @@ export function describeDaysUntil(days: number | null): string {
 export function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;
 }
+
+export function describeFile(file: {
+  mime_type: string;
+  size_bytes: number;
+  page_count: number | null;
+}): string {
+  const kind = file.mime_type.startsWith('image/')
+    ? 'Image'
+    : file.mime_type === 'application/pdf'
+      ? 'PDF'
+      : file.mime_type === 'text/plain'
+        ? 'Text'
+        : 'Word';
+  const size =
+    file.size_bytes < 1024 * 1024
+      ? `${Math.max(1, Math.round(file.size_bytes / 1024))} KB`
+      : `${(file.size_bytes / 1024 / 1024).toFixed(1)} MB`;
+  const pages = file.page_count
+    ? `, ${file.page_count} page${file.page_count === 1 ? '' : 's'}`
+    : '';
+  return `${kind}, ${size}${pages}`;
+}

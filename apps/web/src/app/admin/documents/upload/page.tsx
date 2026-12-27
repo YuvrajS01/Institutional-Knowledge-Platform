@@ -4,12 +4,13 @@ import { DOCUMENT_TYPES } from '@ikp/shared';
 import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
 
+import { AudienceFields } from '../../../../components/documents/audience-fields';
 import { Button } from '../../../../components/ui/button';
 import { ErrorMessage, PageHeader } from '../../../../components/ui/feedback';
 import { SelectField, TextField } from '../../../../components/ui/field';
 import { Icon } from '../../../../components/ui/icons';
-import { useToast } from '../../../../components/ui/toast';
 import { authed, errorMessage } from '../../../../lib/api';
+import { audienceFromForm } from '../../../../lib/audience';
 import { TYPE_LABELS } from '../../../../lib/format';
 import type { Department } from '../../../../lib/types';
 import { useResource } from '../../../../lib/use-resource';
@@ -53,7 +54,6 @@ async function putFile(url: string, file: File): Promise<void> {
 
 export default function UploadPage() {
   const router = useRouter();
-  const showToast = useToast();
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState('');
@@ -87,6 +87,7 @@ export default function UploadPage() {
     setError(null);
     setBusy(true);
     try {
+      const audience = audienceFromForm(form);
       const created = await authed<{ document: { id: string }; upload: { upload_url: string } }>(
         '/documents',
         {
@@ -95,20 +96,15 @@ export default function UploadPage() {
             title: title.trim(),
             document_type: form.get('type'),
             mime_type: file.type,
+            tags,
             ...(department && { department_id: department }),
+            ...(audience && { audience }),
           },
         },
       );
       const { id } = created.document;
       await putFile(created.upload.upload_url, file);
       await authed(`/documents/${id}/upload-complete`, { method: 'POST' });
-      if (tags.length > 0) {
-        // Creating a document does not accept tags, so they are added afterwards. The upload
-        // has already succeeded at this point; a failure here must not suggest otherwise.
-        await authed(`/documents/${id}`, { method: 'PATCH', body: { tags } }).catch(() =>
-          showToast('Uploaded, but the tags weren’t saved. Add them below.', { failed: true }),
-        );
-      }
       router.push(`/admin/documents/${id}`);
     } catch (uploadError) {
       setError(errorMessage(uploadError));
@@ -176,7 +172,7 @@ export default function UploadPage() {
               </option>
             ))}
           </SelectField>
-          <SelectField label="Department" name="department" defaultValue="">
+          <SelectField label="Issued by" name="department" defaultValue="">
             <option value="">Whole institution</option>
             {departments.data
               ?.filter((department) => department.status === 'ACTIVE')
@@ -188,6 +184,7 @@ export default function UploadPage() {
           </SelectField>
         </div>
         <TextField label="Tags (optional)" name="tags" hint="Separate with commas" />
+        <AudienceFields departments={departments.data ?? []} />
         {error && <ErrorMessage message={error} />}
         <Button type="submit" busy={busy}>
           <Icon name="upload" />

@@ -6,6 +6,7 @@ import { useParams } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 
 import { DateList } from '../../../components/documents/date-list';
+import { FileButtons } from '../../../components/documents/file-buttons';
 import {
   DocumentList,
   DocumentRow,
@@ -19,7 +20,8 @@ import { Icon } from '../../../components/ui/icons';
 import { useToast } from '../../../components/ui/toast';
 import { authed, errorMessage } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth-context';
-import { formatDate, TYPE_LABELS } from '../../../lib/format';
+import { isRestricted } from '../../../lib/audience';
+import { describeFile, formatDate, TYPE_LABELS } from '../../../lib/format';
 import type { Bookmark, DocumentDetail, DocumentVersion } from '../../../lib/types';
 import { useResource } from '../../../lib/use-resource';
 
@@ -96,18 +98,22 @@ export default function DocumentPage() {
 
   return (
     <article>
-      {document.superseded_by && (
+      {document.status === 'SUPERSEDED' && (
         <div className="mb-4 rounded bg-stamp-tint px-4 py-3 text-stamp">
           <p className="font-semibold">This document has been replaced. Don’t act on it.</p>
           <p>
-            Use{' '}
-            <Link
-              href={`/documents/${document.superseded_by.id}`}
-              className="font-medium underline underline-offset-4"
-            >
-              {document.superseded_by.title || 'the current document'}
-            </Link>{' '}
-            instead.
+            {document.superseded_by && (
+              <>
+                Use{' '}
+                <Link
+                  href={`/documents/${document.superseded_by.id}`}
+                  className="font-medium underline underline-offset-4"
+                >
+                  {document.superseded_by.title}
+                </Link>{' '}
+                instead.
+              </>
+            )}
             {document.superseded_reason && ` Reason: ${document.superseded_reason}`}
           </p>
         </div>
@@ -137,8 +143,9 @@ export default function DocumentPage() {
       </header>
 
       <div className="mt-4 flex flex-wrap gap-2">
+        {document.file && <FileButtons documentId={id} file={document.file} />}
         <Button
-          variant={saved ? 'secondary' : 'primary'}
+          variant="secondary"
           busy={saving}
           disabled={!bookmarks.data}
           aria-pressed={saved}
@@ -192,6 +199,10 @@ export default function DocumentPage() {
               <Detail term="In effect from">{formatDate(document.effective_from)}</Detail>
               <Detail term="In effect until">{formatDate(document.effective_to)}</Detail>
               <Detail term="Last updated">{formatDate(document.updated_at)}</Detail>
+              <Detail term="File">{document.file && describeFile(document.file)}</Detail>
+              <Detail term="Who can read it">
+                {isRestricted(metadata.audience) && 'Only some members'}
+              </Detail>
               <Detail term="Tags">{metadata.tags.join(', ')}</Detail>
               {versions.data && versions.data.length > 0 && (
                 <Detail term="Versions">

@@ -18,6 +18,21 @@ export interface ExtractedDate {
   context: string | null;
 }
 
+/** Who a document is for. A member who matches any entry can read it; empty means everyone. */
+export interface Audience {
+  roles?: string[];
+  courses?: string[];
+  semesters?: number[];
+  departments?: string[];
+}
+
+export interface DocumentFile {
+  name: string;
+  mime_type: string;
+  size_bytes: number;
+  page_count: number | null;
+}
+
 export interface DocumentDetail extends DocumentListItem {
   is_current: boolean;
   effective_from: string | null;
@@ -29,11 +44,12 @@ export interface DocumentDetail extends DocumentListItem {
   created_at: string;
   updated_at: string;
   summary: string | null;
+  file: DocumentFile | null;
   metadata: {
     academic_year: string | null;
     course: string | null;
     semester: number | null;
-    audience: { roles?: string[]; courses?: string[]; semesters?: number[] };
+    audience: Audience;
     tags: string[];
     extracted_dates: ExtractedDate[];
   };

@@ -1,11 +1,18 @@
 'use client';
 
-import { DOCUMENT_TRANSITIONS, type Capability, type DocumentStatus } from '@ikp/shared';
+import {
+  DOCUMENT_TRANSITIONS,
+  DOCUMENT_TYPES,
+  type Capability,
+  type DocumentStatus,
+} from '@ikp/shared';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useState } from 'react';
 
+import { AudienceFields } from '../../../../components/documents/audience-fields';
 import { DateList } from '../../../../components/documents/date-list';
+import { FileButtons } from '../../../../components/documents/file-buttons';
 import { ProcessingStatus } from '../../../../components/documents/processing-status';
 import { SheetMark, StatusTag } from '../../../../components/documents/sheet';
 import { Button } from '../../../../components/ui/button';
@@ -14,8 +21,9 @@ import { SelectField, TextField } from '../../../../components/ui/field';
 import { useToast } from '../../../../components/ui/toast';
 import { authed, errorMessage } from '../../../../lib/api';
 import { useAuth } from '../../../../lib/auth-context';
-import { TYPE_LABELS } from '../../../../lib/format';
-import type { DocumentDetail, DocumentListItem } from '../../../../lib/types';
+import { audienceFromForm, describeAudience } from '../../../../lib/audience';
+import { describeFile, TYPE_LABELS } from '../../../../lib/format';
+import type { Department, DocumentDetail, DocumentListItem } from '../../../../lib/types';
 import { useResource } from '../../../../lib/use-resource';
 
 interface Action {
@@ -55,7 +63,6 @@ const ACTIONS: Partial<Record<DocumentStatus, Action[]>> = {
       label: 'Publish',
       done: 'Published',
       capability: 'document.publish',
-      confirm: 'Publish this document? Everyone in your institution will be able to find it.',
     },
     {
       path: 'reject',
@@ -95,6 +102,9 @@ export default function ManageDocumentPage() {
     error,
     reload,
   } = useResource(id, () => authed<DocumentDetail>(`/documents/${id}`));
+  const departments = useResource('departments', () =>
+    authed<Department[]>('/departments?page=1&limit=100'),
+  );
   const reloadDetails = useCallback(() => void reload(), [reload]);
 
   if (error) return <ErrorMessage message={error} onRetry={() => void reload()} />;
@@ -105,10 +115,10 @@ export default function ManageDocumentPage() {
   const actions = [...(ACTIONS[document.status] ?? []), ...(canArchive ? [ARCHIVE] : [])].filter(
     (action) => can(action.capability) && (!action.creatorOnly || isCreator),
   );
-  const canEdit =
-    (isCreator || can('document.approve')) &&
-    document.status !== 'SUPERSEDED' &&
-    document.status !== 'ARCHIVED';
+  const canEdit = can('document.approve')
+    ? document.status !== 'SUPERSEDED' && document.status !== 'ARCHIVED'
+    : isCreator && document.status === 'DRAFT';
+  const readers = describeAudience(document.metadata.audience, departments.data ?? []);
 
   async function send(path: string, done: string, body?: unknown) {
     setBusy(true);
@@ -159,7 +169,11 @@ export default function ManageDocumentPage() {
               variant={action.secondary ? 'secondary' : 'primary'}
               busy={busy}
               onClick={() => {
-                if (action.confirm && !window.confirm(action.confirm)) return;
+                const question =
+                  action.path === 'publish'
+                    ? `Publish this document? It can be read by ${readers ? `only: ${readers}` : 'everyone in your institution'}.`
+                    : action.confirm;
+                if (question && !window.confirm(question)) return;
                 void send(action.path, action.done);
               }}
             >
@@ -175,8 +189,9 @@ export default function ManageDocumentPage() {
             Details
           </h2>
           <DetailsForm
-            key={document.updated_at + document.status}
+            key={`${document.updated_at}${document.status}${Boolean(departments.data)}`}
             document={document}
+            departments={departments.data ?? []}
             canEdit={canEdit}
             onSaved={reloadDetails}
           />
@@ -187,6 +202,14 @@ export default function ManageDocumentPage() {
               <h2 id="file" className="type-sign mb-3 text-xl">
                 File
               </h2>
+              {document.file && (
+                <div className="mb-4">
+                  <p className="mb-2">{describeFile(document.file)}</p>
+                  <div className="flex flex-wrap gap-2">
+                    <FileButtons documentId={id} file={document.file} />
+                  </div>
+                </div>
+              )}
               <ProcessingStatus documentId={id} onComplete={reloadDetails} />
             </section>
           )}
@@ -220,10 +243,12 @@ export default function ManageDocumentPage() {
 
 function DetailsForm({
   document,
+  departments,
   canEdit,
   onSaved,
 }: {
   document: DocumentDetail;
+  departments: Department[];
   canEdit: boolean;
   onSaved: () => void;
 }) {
@@ -237,15 +262,16 @@ function DetailsForm({
     const value = (name: string) => String(form.get(name) ?? '').trim();
     setBusy(true);
     try {
-      // The API keeps the stored value when a field is null, so blank fields are left out.
       await authed(`/documents/${document.id}`, {
         method: 'PATCH',
         body: {
           title: value('title'),
           tags: splitTags(value('tags')),
-          ...(value('academic_year') && { academic_year: value('academic_year') }),
-          ...(value('course') && { course: value('course') }),
-          ...(value('semester') && { semester: Number(value('semester')) }),
+          document_type: value('type'),
+          academic_year: value('academic_year') || null,
+          course: value('course') || null,
+          semester: value('semester') ? Number(value('semester')) : null,
+          audience: audienceFromForm(form),
         },
       });
       showToast('Details saved');
@@ -268,19 +294,23 @@ function DetailsForm({
           defaultValue={document.title}
           className="sm:col-span-2"
         />
-        {/* Once set, these can be changed but not emptied: see the note in save(). */}
+        <SelectField label="Type" name="type" defaultValue={document.document_type}>
+          {DOCUMENT_TYPES.map((type) => (
+            <option key={type} value={type}>
+              {TYPE_LABELS[type]}
+            </option>
+          ))}
+        </SelectField>
         <TextField
           label="Academic year"
           name="academic_year"
           maxLength={50}
-          required={Boolean(metadata.academic_year)}
           defaultValue={metadata.academic_year ?? ''}
         />
         <TextField
           label="Course"
           name="course"
           maxLength={200}
-          required={Boolean(metadata.course)}
           defaultValue={metadata.course ?? ''}
         />
         <TextField
@@ -289,7 +319,6 @@ function DetailsForm({
           type="number"
           min={1}
           max={12}
-          required={metadata.semester !== null}
           defaultValue={metadata.semester ?? ''}
         />
         <TextField
@@ -298,6 +327,9 @@ function DetailsForm({
           hint="Separate with commas"
           defaultValue={metadata.tags.join(', ')}
         />
+        <div className="sm:col-span-2">
+          <AudienceFields audience={metadata.audience} departments={departments} />
+        </div>
         {canEdit && (
           <div className="sm:col-span-2">
             <Button type="submit" busy={busy} variant="secondary">
