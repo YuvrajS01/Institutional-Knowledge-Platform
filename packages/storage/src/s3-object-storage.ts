@@ -20,6 +20,8 @@ import { StorageError } from './object-storage.js';
 
 export interface S3ObjectStorageConfig {
   endpoint: string;
+  /** Where browsers reach the storage, if that differs from where this server does. */
+  publicEndpoint?: string;
   region: string;
   bucket: string;
   accessKeyId: string;
@@ -49,6 +51,10 @@ export function createS3ObjectStorage(config: S3ObjectStorageConfig): ObjectStor
     },
   };
   const client = new S3Client(clientConfig);
+  // The address is part of the signature, so links must be signed for the one browsers use.
+  const linkClient = config.publicEndpoint
+    ? new S3Client({ ...clientConfig, endpoint: config.publicEndpoint })
+    : client;
 
   return {
     async put(input: PutObjectInput): Promise<StorageObject> {
@@ -123,7 +129,7 @@ export function createS3ObjectStorage(config: S3ObjectStorageConfig): ObjectStor
     ): Promise<string> {
       try {
         return await getSignedUrl(
-          client,
+          linkClient,
           new PutObjectCommand({
             Bucket: config.bucket,
             Key: key,
@@ -143,7 +149,7 @@ export function createS3ObjectStorage(config: S3ObjectStorageConfig): ObjectStor
     ): Promise<string> {
       try {
         return await getSignedUrl(
-          client,
+          linkClient,
           new GetObjectCommand({
             Bucket: config.bucket,
             Key: key,

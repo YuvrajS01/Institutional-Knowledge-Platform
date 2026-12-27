@@ -28,6 +28,16 @@ describe('findQuote', () => {
     expect(findQuote('when does the late fee window close', [exam])?.quote).toContain('22 March');
   });
 
+  it('joins sentences that a scan broke over several lines', () => {
+    const scan = passage(
+      'Hostel fee scan',
+      'EXAMPLE COLLEGE\n\nHostel fee circular\n\nAll residents must pay the hostel fee of Rs.\n\n12,500\nby 30 December 2026 at the accounts office.',
+    );
+    expect(findQuote('hostel fee kitna hai aur last date kya hai', [scan])?.quote).toBe(
+      'All residents must pay the hostel fee of Rs. 12,500 by 30 December 2026 at the accounts office.',
+    );
+  });
+
   it('says nothing rather than something unrelated', () => {
     expect(findQuote('What is the library fine for a lost book?', [exam, hostel])).toBeNull();
     expect(findQuote('When is it?', [exam])).toBeNull();

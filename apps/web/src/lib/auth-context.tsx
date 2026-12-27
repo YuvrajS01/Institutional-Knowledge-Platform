@@ -19,6 +19,7 @@ export interface Me {
   id: string;
   name: string;
   email: string;
+  must_change_password: boolean;
   memberships: Membership[];
 }
 
@@ -28,6 +29,8 @@ interface AuthContextValue {
   membership: Membership | null;
   can: (capability: Capability) => boolean;
   signOut: () => void;
+  /** Call after the member replaces their temporary password. */
+  passwordChanged: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -83,6 +86,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     router.push('/login');
   }, [router]);
 
+  const passwordChanged = useCallback(() => {
+    setMe((current) => {
+      if (!current) return current;
+      const next = { ...current, must_change_password: false };
+      setCachedProfile(next);
+      return next;
+    });
+  }, []);
+
   const value = useMemo<AuthContextValue>(() => {
     const institutionId = getSession()?.institutionId;
     const membership = me?.memberships.find((m) => m.institution_id === institutionId) ?? null;
@@ -92,8 +104,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       membership,
       can: (capability) => (membership ? hasCapability(membership.role, capability) : false),
       signOut,
+      passwordChanged,
     };
-  }, [me, status, signOut]);
+  }, [me, status, signOut, passwordChanged]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

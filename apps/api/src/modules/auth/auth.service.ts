@@ -3,7 +3,7 @@ import type { LoginResponse, MeResponse, RefreshResponse, Role } from '@ikp/shar
 import { AppError } from '../../common/errors.js';
 import type { DbPool } from '../../infrastructure/db/db-pool.js';
 import { MembershipsRepository } from './memberships.repository.js';
-import { verifyPassword } from './password.js';
+import { hashPassword, verifyPassword } from './password.js';
 import { RefreshTokenRepository } from './refresh-token.repository.js';
 import {
   generateRefreshToken,
@@ -47,19 +47,9 @@ export class AuthService {
       throw AppError.unauthorized(INVALID_CREDENTIALS);
     }
 
-    const accessToken = await signAccessToken(user.id, this.deps.tokenConfig);
-    const refreshToken = generateRefreshToken();
-    await this.refreshTokens.create(
-      user.id,
-      hashRefreshToken(refreshToken),
-      refreshTokenExpiry(this.deps.tokenConfig.refreshTtlDays, this.now()),
-    );
-
     return {
       user: { id: user.id, name: user.name, email: user.email },
-      access_token: accessToken,
-      refresh_token: refreshToken,
-      expires_in: this.deps.tokenConfig.accessTtlMinutes * 60,
+      ...(await this.startSession(user.id)),
     };
   }
 
@@ -73,18 +63,43 @@ export class AuthService {
     }
 
     await this.refreshTokens.revoke(stored.id);
+    // An account suspended since signing in must not stay signed in.
+    const user = await this.users.findById(stored.user_id);
+    if (!user || user.status !== 'ACTIVE') {
+      throw AppError.unauthorized(INVALID_REFRESH_TOKEN);
+    }
+    return this.startSession(stored.user_id);
+  }
 
-    const accessToken = await signAccessToken(stored.user_id, this.deps.tokenConfig);
-    const nextRefreshToken = generateRefreshToken();
+  /** Changes the password and signs out every other device. */
+  async changePassword(userId: string, current: string, next: string): Promise<RefreshResponse> {
+    const user = await this.users.findById(userId);
+    if (!user || !(await verifyPassword(current, user.passwordHash))) {
+      throw new AppError('VALIDATION_ERROR', 'Your current password is not right.', 422, {
+        current_password: ['Your current password is not right.'],
+      });
+    }
+    if (current === next) {
+      throw new AppError('VALIDATION_ERROR', 'Choose a password you have not used here.', 422, {
+        new_password: ['Choose a password you have not used here.'],
+      });
+    }
+    await this.users.setPassword(userId, await hashPassword(next), { temporary: false });
+    await this.refreshTokens.revokeAll(userId);
+    return this.startSession(userId);
+  }
+
+  private async startSession(userId: string): Promise<RefreshResponse> {
+    const accessToken = await signAccessToken(userId, this.deps.tokenConfig);
+    const refreshToken = generateRefreshToken();
     await this.refreshTokens.create(
-      stored.user_id,
-      hashRefreshToken(nextRefreshToken),
+      userId,
+      hashRefreshToken(refreshToken),
       refreshTokenExpiry(this.deps.tokenConfig.refreshTtlDays, this.now()),
     );
-
     return {
       access_token: accessToken,
-      refresh_token: nextRefreshToken,
+      refresh_token: refreshToken,
       expires_in: this.deps.tokenConfig.accessTtlMinutes * 60,
     };
   }
@@ -106,6 +121,7 @@ export class AuthService {
       id: user.id,
       name: user.name,
       email: user.email,
+      must_change_password: user.mustChangePassword,
       memberships: memberships.map((m) => ({
         institution_id: m.institution_id,
         institution_name: m.institution_name,

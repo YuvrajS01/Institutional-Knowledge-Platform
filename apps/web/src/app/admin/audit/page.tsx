@@ -29,6 +29,10 @@ const ACTION_LABELS: Record<AuditAction, string> = {
   'document.published': 'Published',
   'document.archived': 'Archived',
   'document.superseded': 'Marked as replaced',
+  'member.added': 'Person added',
+  'member.updated': 'Person’s details changed',
+  'member.removed': 'Person removed',
+  'member.password_reset': 'Password reset',
 };
 
 export default function ActivityLogPage() {
@@ -43,7 +47,9 @@ export default function ActivityLogPage() {
 
   return (
     <>
-      <PageHeader title="Activity log">Every change made to a document, newest first.</PageHeader>
+      <PageHeader title="Activity log">
+        Every change made to documents and people, newest first.
+      </PageHeader>
       <SelectField
         label="Show"
         className="mb-6 max-w-xs"
@@ -75,7 +81,7 @@ export default function ActivityLogPage() {
                   <th className="py-2 pr-4 font-medium">When</th>
                   <th className="py-2 pr-4 font-medium">What happened</th>
                   <th className="py-2 pr-4 font-medium">Who</th>
-                  <th className="py-2 font-medium">Document</th>
+                  <th className="py-2 font-medium">Document or person</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -88,17 +94,18 @@ export default function ActivityLogPage() {
                       {ACTION_LABELS[entry.action as AuditAction] ?? entry.action}
                     </td>
                     <td className="py-3 pr-4">
-                      {/* The API returns only the member's ID, not their name. */}
-                      {entry.actor_user_id === me?.id
-                        ? 'You'
-                        : `Member ${entry.actor_user_id.slice(0, 8)}`}
+                      {entry.actor_user_id === me?.id ? 'You' : entry.actor_name}
                     </td>
                     <td className="py-3">
-                      <Link href={`/admin/documents/${entry.entity_id}`} className="link">
-                        {typeof entry.metadata.title === 'string'
-                          ? entry.metadata.title
-                          : 'Open document'}
-                      </Link>
+                      {entry.entity_type === 'document' ? (
+                        <Link href={`/admin/documents/${entry.entity_id}`} className="link">
+                          {typeof entry.metadata.title === 'string'
+                            ? entry.metadata.title
+                            : 'Open document'}
+                        </Link>
+                      ) : (
+                        typeof entry.metadata.name === 'string' && entry.metadata.name
+                      )}
                     </td>
                   </tr>
                 ))}

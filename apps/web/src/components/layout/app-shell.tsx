@@ -26,6 +26,7 @@ const ADMIN_NAV: { href: string; label: string; capability: Capability }[] = [
   { href: '/admin/documents/review-queue', label: 'Review queue', capability: 'document.approve' },
   { href: '/admin/searches', label: 'Search gaps', capability: 'analytics.read' },
   { href: '/admin/audit', label: 'Activity log', capability: 'audit.read' },
+  { href: '/admin/people', label: 'People', capability: 'users.manage' },
   { href: '/admin/settings', label: 'Settings', capability: 'departments.manage' },
 ];
 
@@ -138,6 +139,9 @@ function AccountMenu({ adminLinks }: { adminLinks: typeof ADMIN_NAV }) {
               </PanelLink>
             ))}
           </nav>
+          <div className="border-t border-line pt-1">
+            <PanelLink href="/account">Your account</PanelLink>
+          </div>
           <button
             type="button"
             onClick={signOut}
@@ -161,11 +165,16 @@ function PanelLink({ href, children }: { href: string; children: React.ReactNode
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { status, membership, can } = useAuth();
+  const router = useRouter();
+  const { status, me, membership, can } = useAuth();
+  const mustChangePassword = Boolean(me?.must_change_password) && pathname !== '/account';
+  useEffect(() => {
+    if (mustChangePassword) router.replace('/account');
+  }, [mustChangePassword, router]);
   const unread = useUnreadCount(pathname, status === 'signed-in' && pathname !== '/login');
 
   if (pathname === '/login') return <>{children}</>;
-  if (status !== 'signed-in') {
+  if (status !== 'signed-in' || mustChangePassword) {
     return (
       <p role="status" className="p-8 text-ink-soft">
         Loading

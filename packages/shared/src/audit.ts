@@ -8,6 +8,10 @@ export const AUDIT_ACTIONS = [
   'document.published',
   'document.archived',
   'document.superseded',
+  'member.added',
+  'member.updated',
+  'member.removed',
+  'member.password_reset',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
@@ -15,6 +19,7 @@ export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 export interface AuditLogEntry {
   id: string;
   actor_user_id: string;
+  actor_name: string;
   action: string;
   entity_type: string;
   entity_id: string;

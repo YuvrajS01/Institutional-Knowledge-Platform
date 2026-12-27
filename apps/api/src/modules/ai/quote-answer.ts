@@ -48,11 +48,20 @@ const contains = (found: Set<string>, term: string) =>
   found.has(term) ||
   (/^\D{4,}$/.test(term) && [...found].some((candidate) => candidate.startsWith(term)));
 
+const ABBREVIATION = String.raw`(?<!\b(?:Rs|No|Nos|Dr|Mr|Mrs|Ms|Prof|Smt|Sr|Jr|St|Sem|Dept|vs|etc)\.\s*)`;
+/**
+ * A sentence ends at its full stop, or at a line that is followed by something
+ * new. Scans have line breaks and blank lines inside sentences, so a line that
+ * goes on in lower case still belongs to the one before.
+ */
+const SENTENCE_END = new RegExp(
+  String.raw`${ABBREVIATION}(?:(?<=[.!?।])\s+(?=\S)|\n\s*\n\s*(?!\p{Ll})|\n(?=[A-Z\d•*-]))`,
+  'u',
+);
+
 function sentences(content: string): string[] {
   return content
-    .split(
-      /(?<=[.!?।])(?<!\b(?:Rs|No|Nos|Dr|Mr|Mrs|Ms|Prof|Smt|Sr|Jr|St|Sem|Dept|vs|etc)\.)\s+(?=\S)|\n\s*\n|\n(?=[A-Z\d•*-])/u,
-    )
+    .split(SENTENCE_END)
     .map((sentence) => sentence.replace(/\s+/g, ' ').trim())
     .filter((sentence) => sentence.length > 0);
 }

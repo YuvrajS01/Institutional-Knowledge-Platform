@@ -11,6 +11,7 @@ import { seedInstitutionWithUsers } from '../../../../../tests/integration/helpe
 
 import { DeadlineReminders } from './deadline-reminders.js';
 import { NotificationsService } from './notifications.service.js';
+import { runReminders } from './reminder-schedule.js';
 
 let pool: Pool;
 let institutionId: string;
@@ -94,10 +95,12 @@ describe('DeadlineReminders (P7-006)', () => {
     ).toBe(true);
     expect(list.some((n) => n.entity_id === docId)).toBe(true);
 
-    // Second run should be deduplicated (skip)
+    // Everyone has been told, so a second run adds nothing.
     const result2 = await service.runForInstitution(institutionId, { daysAhead: 3 });
-    // At least one skipped due to today's duplicate
     expect(result2.skipped).toBeGreaterThanOrEqual(1);
+    expect(result2.notified).toBe(0);
+    const again = await notifications.list(institutionId, studentId);
+    expect(again.filter((n) => n.entity_id === docId)).toHaveLength(1);
   });
 
   it('does not notify for past dates', async () => {
@@ -136,5 +139,25 @@ describe('DeadlineReminders (P7-006)', () => {
     const list = await notifications.list(institutionId, studentId);
     expect(list.some((n) => n.entity_id === docId)).toBe(false);
     void result;
+  });
+});
+
+describe('runReminders', () => {
+  it('runs only for the server that claims the hour', async () => {
+    const messages: string[] = [];
+    const logger = {
+      info: () => {},
+      error: (_details: object, message: string) => messages.push(message),
+    };
+    const queries: string[] = [];
+    const spy = {
+      query: (sql: string, params?: unknown[]) => {
+        queries.push(sql);
+        return pool.query(sql, params);
+      },
+    } as unknown as Pool;
+    await runReminders({ pool: spy, claim: async () => false, logger });
+    expect(queries).toEqual([]);
+    expect(messages).toEqual([]);
   });
 });

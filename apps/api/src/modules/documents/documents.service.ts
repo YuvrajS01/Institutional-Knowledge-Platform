@@ -31,6 +31,8 @@ import {
   DocumentMetadataRepository,
   type DocumentMetadataRow,
 } from './document-metadata.repository.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { RelevanceRules } from '../notifications/relevance-rules.js';
 import { DocumentVersionsRepository } from './document-versions.repository.js';
 import { DocumentsRepository, type DocumentRow } from './documents.repository.js';
 import { slugify } from './slug.js';
@@ -675,7 +677,39 @@ export class DocumentsService {
       metadata: { from: document.status, to: toStatus },
     });
 
+    if (toStatus === 'PUBLISHED') await this.announce(actor, document);
+
     return this.get(actor, documentId);
+  }
+
+  /** Tells the members a document is for that it has been published. */
+  private async announce(actor: UploadActor, document: DocumentRow): Promise<void> {
+    try {
+      const metadata = await this.metadata.findByDocumentId(actor.institutionId, document.id);
+      const recipients = await new RelevanceRules(this.pool).resolveRecipients({
+        institutionId: actor.institutionId,
+        documentId: document.id,
+        departmentId: document.department_id,
+        audience: metadata?.audience,
+      });
+      const department =
+        document.department_id &&
+        (await this.departmentName(actor.institutionId, document.department_id));
+      const kind =
+        document.document_type === 'OTHER'
+          ? 'document'
+          : document.document_type.toLowerCase().replaceAll('_', ' ');
+      await new NotificationsService(this.pool).notifyAboutDocument({
+        institutionId: actor.institutionId,
+        userIds: recipients.map((member) => member.userId).filter((id) => id !== actor.userId),
+        type: 'INFO',
+        title: document.title,
+        body: department ? `New ${kind} from ${department.name}.` : `New ${kind}.`,
+        documentId: document.id,
+      });
+    } catch {
+      // The document is published either way; a missed notification must not undo that.
+    }
   }
 
   async supersede(

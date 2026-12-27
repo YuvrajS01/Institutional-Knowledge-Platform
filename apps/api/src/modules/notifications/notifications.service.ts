@@ -36,9 +36,21 @@ export class NotificationsService {
     });
   }
 
-  async notifyWithEmail(
-    input: CreateNotificationInput & { toEmail: string },
-  ): Promise<{
+  /** Tells several members about one document, once each. Returns how many were new. */
+  async notifyAboutDocument(input: {
+    institutionId: string;
+    userIds: string[];
+    type: 'INFO' | 'WARNING';
+    title: string;
+    body: string;
+    documentId: string;
+  }): Promise<number> {
+    if (input.userIds.length === 0) return 0;
+    const { documentId, ...rest } = input;
+    return this.repo.createForUsers({ ...rest, entityType: 'document', entityId: documentId });
+  }
+
+  async notifyWithEmail(input: CreateNotificationInput & { toEmail: string }): Promise<{
     notification: Awaited<ReturnType<NotificationsRepository['create']>>;
     email: { messageId: string } | null;
   }> {

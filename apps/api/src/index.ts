@@ -6,6 +6,7 @@ import { buildApp } from './app.js';
 import { createPool } from './infrastructure/db/pool.js';
 import { createRedisClient } from './infrastructure/redis.js';
 import { createS3ObjectStorage } from './infrastructure/storage/s3-object-storage.js';
+import { startReminderSchedule } from './modules/notifications/reminder-schedule.js';
 
 async function main(): Promise<void> {
   loadEnvFile();
@@ -15,8 +16,14 @@ async function main(): Promise<void> {
 
   const pool = createPool(env.DATABASE_URL);
   const redis = createRedisClient(env.REDIS_URL);
+  const connectRedis = async (): Promise<void> => {
+    if (redis.status === 'wait' || redis.status === 'close' || redis.status === 'end') {
+      await redis.connect();
+    }
+  };
   const storage = createS3ObjectStorage({
     endpoint: env.S3_ENDPOINT,
+    publicEndpoint: env.S3_PUBLIC_ENDPOINT,
     region: env.S3_REGION,
     bucket: env.S3_BUCKET,
     accessKeyId: env.S3_ACCESS_KEY,
@@ -32,9 +39,7 @@ async function main(): Promise<void> {
         await pool.query('SELECT 1');
       },
       redis: async () => {
-        if (redis.status === 'wait' || redis.status === 'close' || redis.status === 'end') {
-          await redis.connect();
-        }
+        await connectRedis();
         await redis.ping();
       },
     },
@@ -51,6 +56,7 @@ async function main(): Promise<void> {
     },
   });
 
+  let stopReminders = () => {};
   let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {
     if (shuttingDown) {
@@ -59,6 +65,7 @@ async function main(): Promise<void> {
     shuttingDown = true;
     logger.info({ signal }, 'shutting down');
     try {
+      stopReminders();
       await app.close();
       await pool.end();
       redis.disconnect();
@@ -75,6 +82,14 @@ async function main(): Promise<void> {
   try {
     await app.listen({ host: env.API_HOST, port: env.API_PORT });
     logger.info({ port: env.API_PORT, host: env.API_HOST }, 'API server started');
+    stopReminders = startReminderSchedule({
+      pool,
+      claim: async (key, ttlSeconds) => {
+        await connectRedis();
+        return (await redis.set(key, '1', 'EX', ttlSeconds, 'NX')) === 'OK';
+      },
+      logger,
+    });
   } catch (error) {
     logger.error({ err: error }, 'failed to start API server');
     process.exitCode = 1;

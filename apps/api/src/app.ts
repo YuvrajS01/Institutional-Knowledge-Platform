@@ -22,6 +22,8 @@ import { registerAiRoutes } from './modules/ai/ai.route.js';
 import { registerBookmarksRoutes } from './modules/bookmarks/bookmarks.route.js';
 import { registerDatesRoutes } from './modules/dates/dates.route.js';
 import { registerNotificationsRoutes } from './modules/notifications/notifications.route.js';
+import { registerMembersRoutes } from './modules/members/members.route.js';
+import { verifyAccessToken } from './modules/auth/tokens.js';
 import { registerRelatedDocumentsRoutes } from './modules/documents/related-documents.route.js';
 import { registerShareLinksRoutes } from './modules/documents/share-links.route.js';
 import { registerUnresolvedSearchesRoutes } from './modules/search/unresolved-searches.route.js';
@@ -39,6 +41,18 @@ export function parseCorsOrigins(raw?: string): string[] {
     .split(',')
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
+}
+
+/**
+ * Which proxies may say where a request came from (`X-Forwarded-For`). Trusting
+ * everyone would let anyone pick a new address for every sign-in attempt.
+ * `TRUST_PROXY` is a number of proxies in front of the API, or their addresses.
+ */
+export function parseTrustProxy(raw?: string): boolean | number | string[] {
+  const value = raw?.trim();
+  if (!value) return false;
+  if (/^\d+$/.test(value)) return Number(value);
+  return value.split(',').map((address) => address.trim());
 }
 
 export interface AppOptions {
@@ -60,7 +74,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
     logger: options.logger ?? true,
     loggerInstance: options.loggerInstance,
     genReqId: () => generateRequestId(),
-    trustProxy: true,
+    trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
   });
 
   const isProduction = process.env.NODE_ENV === 'production';
@@ -94,8 +108,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
     hidePoweredBy: true,
   });
 
-  const allowedOrigins =
-    options.corsOrigins ?? parseCorsOrigins(process.env.CORS_ORIGINS);
+  const allowedOrigins = options.corsOrigins ?? parseCorsOrigins(process.env.CORS_ORIGINS);
   const allowedSet = new Set(allowedOrigins);
 
   await app.register(cors, {
@@ -119,6 +132,19 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
     global: false,
     max: 300,
     timeWindow: '1 minute',
+    // A whole campus often shares one address, so signed-in people are counted one by one.
+    keyGenerator: async (request) => {
+      const token = /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1];
+      if (token && options.auth) {
+        try {
+          const { userId } = await verifyAccessToken(token, options.auth.tokenConfig.secret);
+          return `user:${userId}`;
+        } catch {
+          // Not a valid token: count by address.
+        }
+      }
+      return request.ip;
+    },
     errorResponseBuilder: () =>
       new AppError(ERROR_CODES.RATE_LIMITED, 'Too many requests, please try again later.', 429),
   });
@@ -179,6 +205,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
         await registerNotificationsRoutes(v1, { pool: options.pool!, authorization });
         await registerAnalyticsRoutes(v1, { pool: options.pool!, authorization });
         await registerAuditRoutes(v1, { pool: options.pool!, authorization });
+        await registerMembersRoutes(v1, { pool: options.pool!, audit, authorization });
       },
       { prefix: '/api/v1' },
     );

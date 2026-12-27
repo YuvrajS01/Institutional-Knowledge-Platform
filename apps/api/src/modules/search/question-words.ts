@@ -1,6 +1,6 @@
 /** Hindi filler words as typed in English letters: "exam form ka last date kya hai". */
 export const HINGLISH_FILLER =
-  'ka ki ke ko kya hai hain kab kaise kahan kaun kaunsa mein me se aur ya par liye chahiye batao bataye mujhe tak hoga hogi'.split(
+  'ka ki ke ko kya hai hain kab kaise kahan kaun kaunsa mein me se aur ya par liye chahiye batao bataye mujhe tak hoga hogi kitna kitni kitne kyun kis'.split(
     ' ',
   );
 
