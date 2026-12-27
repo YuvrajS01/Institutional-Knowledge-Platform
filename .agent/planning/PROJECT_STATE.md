@@ -8,8 +8,10 @@
 
 - Branch `feat/frontend-makeover`, built on `feat/frontend-redesign` (PR #85, open), which it is meant to replace.
 - `apps/web` rebuilt (ADR-008). `GET /search` results now also return `document_type` and `department_id`.
-- Checked with lint, typecheck, build, web unit tests and a browser run against a stub API. The database-backed suite and the real API were **not** run (no Docker on the machine).
-- Next: run the full suite with Docker, then the backend findings in `docs/BACKLOG.md`.
+- Audience restrictions are enforced on every read path by `apps/api/src/common/auth/document-access.ts`. New queries that return documents must use it.
+- `GET /documents/:id/file` gives readers and approvers the original upload.
+- Checked with the full suite on Postgres, Redis and MinIO, and in a browser against the real API and worker.
+- Next: `docs/BACKLOG.md`, starting with Ask.
 
 ## Current Phase
 

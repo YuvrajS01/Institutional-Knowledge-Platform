@@ -333,6 +333,16 @@ limit=
 
 ---
 
+## Who can read a document
+
+`audience` accepts `roles`, `courses`, `semesters` and `departments`. A member who matches any entry
+can read the document; an empty audience means everyone in the institution. Document managers
+(`APPROVER` and above) and the uploader can always read it. The rule applies to every endpoint that
+returns documents, including search, AI answers, dates and bookmarks. Unknown audience fields or
+roles are refused with 422. In `PATCH`, `null` clears the audience.
+
+---
+
 ## GET /documents/{document_id}
 
 Returns document detail.
@@ -390,6 +400,25 @@ Mark the current version/document as superseded by another document.
 {
   "superseded_by_document_id": "uuid",
   "reason": "New examination schedule replaces previous schedule."
+}
+```
+
+---
+
+## GET /documents/{document_id}/file
+
+Returns a link to the original upload that works for five minutes. `?download=true` makes the browser
+save the file instead of showing it. Readers get 404 for anything they can't see; a file that isn't
+published yet can only be opened by its uploader or a document manager.
+
+```json
+{
+  "data": {
+    "url": "https://storage.example/…",
+    "file_name": "examination-schedule.pdf",
+    "mime_type": "application/pdf",
+    "expires_at": "2026-12-27T10:05:00Z"
+  }
 }
 ```
 
