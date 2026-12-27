@@ -15,17 +15,29 @@ import {
 } from '@ikp/shared';
 import type { JobQueue } from '@ikp/queue';
 
+import {
+  canViewDocument,
+  isDocumentManager,
+  isReader,
+  type DocumentAudience,
+  type DocumentViewer,
+} from '../../common/auth/document-access.js';
 import { AppError } from '../../common/errors.js';
 import type { DbPool } from '../../infrastructure/db/db-pool.js';
 import type { ObjectStorage } from '../../infrastructure/storage/object-storage.js';
 import { originalFileKey } from '../../infrastructure/storage/storage-keys.js';
 import type { AuditLogService } from '../audit/audit-log.service.js';
-import { DocumentMetadataRepository } from './document-metadata.repository.js';
+import {
+  DocumentMetadataRepository,
+  type DocumentMetadataRow,
+} from './document-metadata.repository.js';
 import { DocumentVersionsRepository } from './document-versions.repository.js';
-import { DocumentsRepository } from './documents.repository.js';
+import { DocumentsRepository, type DocumentRow } from './documents.repository.js';
 import { slugify } from './slug.js';
 
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+/** Long enough to open the file, short enough that a copied link soon stops working. */
+const FILE_LINK_TTL_SECONDS = 5 * 60;
 
 const ALLOWED_MIME_TYPES = new Set([
   'application/pdf',
@@ -60,13 +72,12 @@ export interface DocumentUploadInput {
   academic_year?: string | null;
   course?: string | null;
   semester?: number | null;
-  audience?: Record<string, unknown> | null;
+  audience?: DocumentAudience | null;
+  tags?: string[];
 }
 
-export interface UploadActor {
+export interface UploadActor extends DocumentViewer {
   institutionId: string;
-  userId: string;
-  role: string;
 }
 
 export interface DocumentListQuery {
@@ -114,6 +125,8 @@ export interface DocumentDetailView {
   created_at: string;
   updated_at: string;
   summary: string | null;
+  /** The original upload. Null until one has been received. */
+  file: { name: string; mime_type: string; size_bytes: number; page_count: number | null } | null;
   metadata: {
     academic_year: string | null;
     course: string | null;
@@ -143,14 +156,7 @@ function extractSummary(text: string | null): string | null {
  * (`.agent/AGENTS.md` §5.3 / `.agent/architecture/TECHNICAL_SPEC.md` §15).
  */
 function visibleStatusesForRole(role: string): DocumentStatus[] | undefined {
-  if (role === 'STUDENT' || role === 'FACULTY') {
-    return ['PUBLISHED'];
-  }
-  return undefined;
-}
-
-function isDocumentManager(role: string): boolean {
-  return role === 'APPROVER' || role === 'INSTITUTION_ADMIN' || role === 'PLATFORM_ADMIN';
+  return isReader(role) ? ['PUBLISHED'] : undefined;
 }
 
 function transitionAuditAction(toStatus: DocumentStatus): AuditAction {
@@ -207,11 +213,31 @@ export class DocumentsService {
     this.versions = new DocumentVersionsRepository(pool);
   }
 
+  /** Loads a document only if this member may see it. */
+  private async findVisible(
+    actor: UploadActor,
+    documentId: string,
+  ): Promise<{ document: DocumentRow; metadata: DocumentMetadataRow | null } | null> {
+    const document = await this.documents.findById(actor.institutionId, documentId);
+    if (!document) return null;
+    const metadata = await this.metadata.findByDocumentId(actor.institutionId, documentId);
+    return canViewDocument(actor, document, metadata?.audience) ? { document, metadata } : null;
+  }
+
   async createUpload(
     actor: UploadActor,
     input: DocumentUploadInput,
   ): Promise<CreateDocumentUploadResponse> {
     this.assertAllowedMimeType(input.mime_type);
+
+    if (
+      input.department_id &&
+      !(await this.departmentName(actor.institutionId, input.department_id))
+    ) {
+      throw new AppError(ERROR_CODES.VALIDATION_ERROR, 'One or more fields are invalid.', 422, {
+        department_id: ['Department not found.'],
+      });
+    }
 
     const baseSlug = slugify(input.title);
     let slug = baseSlug;
@@ -240,7 +266,8 @@ export class DocumentsService {
       academic_year: input.academic_year,
       course: input.course,
       semester: input.semester,
-      audience: input.audience,
+      audience: input.audience as Record<string, unknown> | null | undefined,
+      tags: input.tags,
       extra: { pending_upload: { storage_key: storageKey, mime_type: input.mime_type } },
     });
 
@@ -401,6 +428,7 @@ export class DocumentsService {
       tag: query.tag,
       published_from: query.published_from ? new Date(query.published_from) : undefined,
       published_to: query.published_to ? new Date(query.published_to) : undefined,
+      viewer: actor,
       sort: query.sort,
       limit: query.limit,
       offset: (query.page - 1) * query.limit,
@@ -416,6 +444,7 @@ export class DocumentsService {
       tag: query.tag,
       published_from: query.published_from ? new Date(query.published_from) : undefined,
       published_to: query.published_to ? new Date(query.published_to) : undefined,
+      viewer: actor,
     });
 
     return {
@@ -445,41 +474,21 @@ export class DocumentsService {
   }
 
   async get(actor: UploadActor, documentId: string): Promise<DocumentDetailView | null> {
-    const document = await this.documents.findById(actor.institutionId, documentId);
-    if (!document) {
+    const visible = await this.findVisible(actor, documentId);
+    if (!visible) {
       return null;
     }
-    if (
-      document.status !== 'PUBLISHED' &&
-      document.status !== 'SUPERSEDED' &&
-      actor.role === 'STUDENT'
-    ) {
-      // Never leak unpublished documents to ordinary users; SUPERSEDED remains visible as historical.
-      return null;
-    }
-    if (
-      document.status !== 'PUBLISHED' &&
-      document.status !== 'SUPERSEDED' &&
-      actor.role === 'FACULTY'
-    ) {
-      return null;
-    }
-
-    const metadata = await this.metadata.findByDocumentId(actor.institutionId, documentId);
+    const { document, metadata } = visible;
     const department = document.department_id
       ? await this.departmentName(actor.institutionId, document.department_id)
       : null;
 
     let supersededBy: { id: string; title: string } | null = null;
     if (document.superseded_by_document_id) {
-      const superseding = await this.documents.findById(
-        actor.institutionId,
-        document.superseded_by_document_id,
-      );
+      // The replacement may be addressed to other people: never name it to someone who can't open it.
+      const superseding = await this.findVisible(actor, document.superseded_by_document_id);
       if (superseding) {
-        supersededBy = { id: superseding.id, title: superseding.title };
-      } else {
-        supersededBy = { id: document.superseded_by_document_id, title: '' };
+        supersededBy = { id: superseding.document.id, title: superseding.document.title };
       }
     }
 
@@ -497,15 +506,14 @@ export class DocumentsService {
         summary = candidate.trim().slice(0, 500);
       }
     }
-    if (!summary && document.current_version_id) {
-      try {
-        const versions = await this.versions.listByDocumentId(actor.institutionId, documentId);
-        const current = versions.find((v) => v.id === document.current_version_id);
-        const text = current?.extracted_text ?? versions.find((v) => v.extracted_text && v.extracted_text.trim())?.extracted_text ?? null;
-        summary = extractSummary(text);
-      } catch {
-        // leave summary null
-      }
+    const versions = await this.versions.listByDocumentId(actor.institutionId, documentId);
+    const current = versions.find((version) => version.id === document.current_version_id);
+    if (!summary) {
+      summary = extractSummary(
+        current?.extracted_text ??
+          versions.find((version) => version.extracted_text?.trim())?.extracted_text ??
+          null,
+      );
     }
 
     return {
@@ -527,6 +535,14 @@ export class DocumentsService {
       created_at: document.created_at.toISOString(),
       updated_at: document.updated_at.toISOString(),
       summary,
+      file: current
+        ? {
+            name: `${document.slug}.${extensionForMimeType(current.mime_type)}`,
+            mime_type: current.mime_type,
+            size_bytes: current.size_bytes,
+            page_count: current.page_count,
+          }
+        : null,
       metadata: {
         academic_year: metadata?.academic_year ?? null,
         course: metadata?.course ?? null,
@@ -548,7 +564,7 @@ export class DocumentsService {
       academic_year?: string | null;
       course?: string | null;
       semester?: number | null;
-      audience?: Record<string, unknown> | null;
+      audience?: DocumentAudience | null;
     },
   ): Promise<DocumentDetailView | null> {
     const document = await this.documents.findById(actor.institutionId, documentId);
@@ -558,9 +574,16 @@ export class DocumentsService {
     if (document.created_by !== actor.userId && !isDocumentManager(actor.role)) {
       throw AppError.forbidden('Only the creator or a document manager can edit this document.');
     }
+    if (document.status !== 'DRAFT' && !isDocumentManager(actor.role)) {
+      // Otherwise details, including who can read it, could change after it was approved.
+      throw AppError.forbidden('Only a document manager can edit this once it has been submitted.');
+    }
 
-    if (input.title !== undefined) {
-      await this.documents.update(actor.institutionId, documentId, { title: input.title });
+    if (input.title !== undefined || input.document_type !== undefined) {
+      await this.documents.update(actor.institutionId, documentId, {
+        title: input.title,
+        document_type: input.document_type,
+      });
     }
     if (
       input.tags !== undefined ||
@@ -574,7 +597,7 @@ export class DocumentsService {
         academic_year: input.academic_year,
         course: input.course,
         semester: input.semester,
-        audience: input.audience,
+        audience: input.audience as Record<string, unknown> | null | undefined,
       });
     }
 
@@ -669,12 +692,9 @@ export class DocumentsService {
       return null;
     }
     if (document.status !== 'PUBLISHED') {
-      throw new AppError(
-        ERROR_CODES.CONFLICT,
-        'Only PUBLISHED documents can be superseded.',
-        409,
-        { status: document.status },
-      );
+      throw new AppError(ERROR_CODES.CONFLICT, 'Only PUBLISHED documents can be superseded.', 409, {
+        status: document.status,
+      });
     }
     if (documentId === supersededByDocumentId) {
       throw new AppError(ERROR_CODES.CONFLICT, 'A document cannot supersede itself.', 409, {});
@@ -682,6 +702,14 @@ export class DocumentsService {
     const supersededBy = await this.documents.findById(actor.institutionId, supersededByDocumentId);
     if (!supersededBy) {
       throw AppError.notFound('Superseding document not found.');
+    }
+    if (supersededBy.status !== 'PUBLISHED') {
+      throw new AppError(
+        ERROR_CODES.CONFLICT,
+        'Publish the new document before replacing this one with it.',
+        409,
+        { status: supersededBy.status },
+      );
     }
     if (!canTransitionDocument(document.status, 'SUPERSEDED')) {
       throw new AppError(
@@ -706,11 +734,48 @@ export class DocumentsService {
     return this.get(actor, documentId);
   }
 
+  /** A short-lived link to the original upload, for members who can see the document. */
+  async fileLink(
+    actor: UploadActor,
+    documentId: string,
+    options: { download: boolean },
+  ): Promise<{ url: string; file_name: string; mime_type: string; expires_at: string } | null> {
+    const document = (await this.findVisible(actor, documentId))?.document;
+    if (!document) return null;
+    const isPublic = document.status === 'PUBLISHED' || document.status === 'SUPERSEDED';
+    if (!isPublic && document.created_by !== actor.userId && !isDocumentManager(actor.role)) {
+      throw AppError.forbidden('Only the creator or a document manager can open this file.');
+    }
+    const versions = await this.versions.listByDocumentId(actor.institutionId, documentId);
+    const current = versions.find((version) => version.id === document.current_version_id);
+    if (!current) {
+      throw AppError.notFound('This document has no file yet.');
+    }
+
+    const fileName = `${document.slug}.${extensionForMimeType(current.mime_type)}`;
+    const url = await this.storage.presignGet(current.storage_key, FILE_LINK_TTL_SECONDS, {
+      fileName,
+      contentType: current.mime_type,
+      download: options.download,
+    });
+    return {
+      url,
+      file_name: fileName,
+      mime_type: current.mime_type,
+      expires_at: new Date(Date.now() + FILE_LINK_TTL_SECONDS * 1000).toISOString(),
+    };
+  }
+
   async listVersions(
     actor: UploadActor,
     documentId: string,
-  ): Promise<Array<{ id: string; version_number: number; created_at: string; is_current: boolean }> | null> {
-    const document = await this.documents.findById(actor.institutionId, documentId);
+  ): Promise<Array<{
+    id: string;
+    version_number: number;
+    created_at: string;
+    is_current: boolean;
+  }> | null> {
+    const document = (await this.findVisible(actor, documentId))?.document;
     if (!document) {
       return null;
     }
@@ -726,36 +791,18 @@ export class DocumentsService {
   async getProcessingStatus(
     actor: UploadActor,
     documentId: string,
-  ): Promise<
-    | Array<{
-        id: string;
-        version_number: number;
-        processing_status: string;
-        ocr_status: string | null;
-        page_count: number | null;
-        has_extracted_text: boolean;
-        created_at: string;
-        is_current: boolean;
-      }>
-    | null
-  > {
-    const document = await this.documents.findById(actor.institutionId, documentId);
+  ): Promise<Array<{
+    id: string;
+    version_number: number;
+    processing_status: string;
+    ocr_status: string | null;
+    page_count: number | null;
+    has_extracted_text: boolean;
+    created_at: string;
+    is_current: boolean;
+  }> | null> {
+    const document = (await this.findVisible(actor, documentId))?.document;
     if (!document) {
-      return null;
-    }
-    // Visibility: same as get() for drafts
-    if (
-      document.status !== 'PUBLISHED' &&
-      document.status !== 'SUPERSEDED' &&
-      actor.role === 'STUDENT'
-    ) {
-      return null;
-    }
-    if (
-      document.status !== 'PUBLISHED' &&
-      document.status !== 'SUPERSEDED' &&
-      actor.role === 'FACULTY'
-    ) {
       return null;
     }
     // Only creator or manager can see processing status for non-published? For PUBLISHED any member can see
@@ -766,7 +813,9 @@ export class DocumentsService {
       document.created_by !== actor.userId &&
       !isDocumentManager(actor.role)
     ) {
-      throw AppError.forbidden('Only the creator or a document manager can view processing status.');
+      throw AppError.forbidden(
+        'Only the creator or a document manager can view processing status.',
+      );
     }
 
     const versions = await this.versions.listByDocumentId(actor.institutionId, documentId);
@@ -813,10 +862,10 @@ export class DocumentsService {
     // Optionally reset status to QUEUED if it was FAILED (best-effort, ignore errors)
     try {
       if (latest.processing_status === 'FAILED') {
-        await this.pool.query(
-          'UPDATE document_versions SET processing_status = $2 WHERE id = $1',
-          [latest.id, 'QUEUED'],
-        );
+        await this.pool.query('UPDATE document_versions SET processing_status = $2 WHERE id = $1', [
+          latest.id,
+          'QUEUED',
+        ]);
       }
     } catch {
       // ignore
@@ -825,7 +874,11 @@ export class DocumentsService {
       action: 'document.updated',
       entityType: 'document',
       entityId: documentId,
-      metadata: { processing_retried: true, version_id: latest.id, version_number: latest.version_number },
+      metadata: {
+        processing_retried: true,
+        version_id: latest.id,
+        version_number: latest.version_number,
+      },
     });
     return { document_id: documentId, version_id: latest.id, processing_status: 'QUEUED' };
   }

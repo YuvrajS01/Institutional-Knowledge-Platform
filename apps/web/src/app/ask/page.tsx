@@ -1,20 +1,20 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useState } from 'react';
 
-import { ApiError, apiEnvelopeRequest } from '../../lib/api';
-import { getSession } from '../../lib/auth';
+import { Button, ButtonLink } from '../../components/ui/button';
+import { ErrorMessage, LoadingRows, PageHeader } from '../../components/ui/feedback';
+import { authed, errorMessage } from '../../lib/api';
 
 interface Citation {
   document_id: string;
   document_title: string;
-  version_id: string;
   page: number | null;
 }
 
-interface AskResponse {
+interface Answer {
   answer: string;
   grounded: boolean;
   confidence: 'high' | 'medium' | 'low';
@@ -23,182 +23,156 @@ interface AskResponse {
 
 type AskState =
   | { phase: 'idle' }
-  | { phase: 'loading' }
-  | { phase: 'error'; message: string }
-  | { phase: 'success'; response: AskResponse; question: string };
+  | { phase: 'asking'; question: string }
+  | { phase: 'failed'; question: string; message: string }
+  | { phase: 'answered'; question: string; result: Answer };
 
-export default function AskPage() {
-  const router = useRouter();
-  const [question, setQuestion] = useState('');
+const EXAMPLES = [
+  'When is the last date to submit the exam form?',
+  'What is the late fee for hostel payment?',
+  'Which documents do I need for a scholarship?',
+];
+
+function AskContent() {
+  const params = useSearchParams();
+  const [question, setQuestion] = useState(params.get('q') ?? '');
   const [state, setState] = useState<AskState>({ phase: 'idle' });
 
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const trimmed = question.trim();
+  async function ask(text: string) {
+    const trimmed = text.trim();
     if (!trimmed) return;
-    const session = getSession();
-    if (!session) {
-      router.replace('/login');
-      return;
-    }
-    setState({ phase: 'loading' });
+    setQuestion(trimmed);
+    setState({ phase: 'asking', question: trimmed });
     try {
-      const envelope = await apiEnvelopeRequest<AskResponse>('/ai/ask', {
+      const result = await authed<Answer>('/ai/ask', {
         method: 'POST',
-        token: session.accessToken,
-        institutionId: session.institutionId,
         body: { question: trimmed },
       });
-      setState({ phase: 'success', response: envelope.data, question: trimmed });
+      setState({ phase: 'answered', question: trimmed, result });
     } catch (error) {
-      if (error instanceof ApiError && error.statusCode === 401) {
-        router.replace('/login');
-        return;
-      }
-      setState({
-        phase: 'error',
-        message: error instanceof Error ? error.message : 'Ask failed.',
-      });
+      setState({ phase: 'failed', question: trimmed, message: errorMessage(error) });
     }
   }
 
   return (
-    <main>
-      <h1>Ask Institution</h1>
-      <p className="muted">
-        Ask a natural-language question. Answers are source-grounded — every factual answer cites an
-        official document. If no document is found, you&apos;ll get a safe unsupported response.
-      </p>
-
-      <form className="form" onSubmit={handleSubmit} aria-label="Ask institution">
-        <label htmlFor="ask-question">Your question</label>
-        <input
-          id="ask-question"
-          type="text"
-          placeholder="When is the last date to submit the examination form?"
-          value={question}
-          onChange={(e) => setQuestion(e.target.value)}
-          aria-label="Institutional question"
-          required
-          maxLength={500}
-        />
-        <button type="submit" disabled={state.phase === 'loading'}>
-          {state.phase === 'loading' ? 'Asking…' : 'Ask'}
-        </button>
-        <p className="muted" style={{ fontSize: '0.85rem' }}>
-          Try: &ldquo;When is exam form submission?&rdquo; · &ldquo;What is the hostel fee
-          deadline?&rdquo; · &ldquo;Find the circular about late fee&rdquo;
-        </p>
+    <>
+      <PageHeader title="Ask">
+        Get a short answer taken from published documents, with the source to check it against.
+      </PageHeader>
+      <form
+        className="max-w-3xl"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void ask(question);
+        }}
+      >
+        <label htmlFor="question" className="mb-1 block text-sm font-medium">
+          Your question
+        </label>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <input
+            id="question"
+            required
+            maxLength={500}
+            value={question}
+            onChange={(event) => setQuestion(event.target.value)}
+            className="min-h-12 min-w-0 flex-1 rounded border border-line-strong bg-white px-3 text-lg"
+          />
+          <Button type="submit" busy={state.phase === 'asking'} className="min-h-12">
+            Ask
+          </Button>
+        </div>
       </form>
 
-      {state.phase === 'idle' && (
-        <div className="card">
-          <p className="muted">Ask about official notices, deadlines, and policies. Example:</p>
-          <ul className="muted">
-            <li>When is the examination form deadline?</li>
-            <li>What documents are needed before graduation?</li>
-            <li>Find the Examination Form Submission Notice</li>
-          </ul>
-          <p className="muted">Answers cite the source document — open the source to verify.</p>
-        </div>
-      )}
+      <div className="mt-8 max-w-3xl" aria-live="polite">
+        {state.phase === 'idle' && (
+          <>
+            <h2 className="font-semibold">Questions you could ask</h2>
+            <ul className="mt-1">
+              {EXAMPLES.map((example) => (
+                <li key={example}>
+                  <button
+                    type="button"
+                    onClick={() => void ask(example)}
+                    className="link min-h-11 text-left"
+                  >
+                    {example}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {state.phase === 'asking' && <LoadingRows count={2} label="Looking through documents" />}
+        {state.phase === 'failed' && (
+          <ErrorMessage message={state.message} onRetry={() => void ask(state.question)} />
+        )}
+        {state.phase === 'answered' && (
+          <AnswerView question={state.question} result={state.result} />
+        )}
+      </div>
+    </>
+  );
+}
 
-      {state.phase === 'loading' && (
-        <div className="card" aria-busy="true" aria-live="polite">
-          <p>Finding the authoritative source…</p>
-          <p className="muted">
-            Searching with permission-aware retrieval, then generating a grounded answer.
-          </p>
-        </div>
-      )}
-
-      {state.phase === 'error' && (
-        <div className="card" role="alert">
-          <p className="error">{state.message}</p>
-          <button type="button" onClick={() => setState({ phase: 'idle' })}>
-            Try again
-          </button>
-        </div>
-      )}
-
-      {state.phase === 'success' && (
-        <div className="card" style={{ marginTop: '1rem' }}>
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              gap: '0.5rem',
-            }}
-          >
-            <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Answer</h2>
-            <span className={`badge ${state.response.grounded ? 'published' : 'archived'}`}>
-              {state.response.grounded
-                ? `Grounded · ${state.response.confidence}`
-                : 'Not grounded · low'}
-            </span>
-          </div>
-          <p style={{ marginTop: '0.75rem', whiteSpace: 'pre-wrap' }}>{state.response.answer}</p>
-
-          {state.response.citations.length > 0 ? (
-            <>
-              <h3 style={{ fontSize: '0.95rem', marginTop: '1rem', marginBottom: '0.5rem' }}>
-                Sources
-              </h3>
-              <ol style={{ paddingLeft: '1.25rem', margin: 0 }}>
-                {state.response.citations.map((c, idx) => (
-                  <li key={`${c.document_id}-${idx}`} style={{ marginBottom: '0.5rem' }}>
-                    <Link href={`/documents/${c.document_id}`}>{c.document_title}</Link>
-                    <span className="muted" style={{ fontSize: '0.85rem' }}>
-                      {' '}
-                      — Page {c.page ?? '—'} · Version {c.version_id.slice(0, 8)}
-                    </span>{' '}
-                    <Link
-                      href={`/documents/${c.document_id}`}
-                      className="muted"
-                      style={{ fontSize: '0.85rem' }}
-                    >
-                      [Open source]
-                    </Link>
-                  </li>
-                ))}
-              </ol>
-            </>
-          ) : (
-            <p className="muted" style={{ marginTop: '1rem', fontSize: '0.9rem' }}>
-              No official document was cited. This is the safe unsupported response.
+function AnswerView({ question, result }: { question: string; result: Answer }) {
+  const sourced = result.grounded && result.citations.length > 0;
+  return (
+    <article>
+      <h2 className="text-ink-soft">{question}</h2>
+      {sourced ? (
+        <>
+          <p className="mt-2 max-w-prose whitespace-pre-wrap text-xl">{result.answer}</p>
+          {result.confidence === 'low' && (
+            <p className="mt-3 font-medium text-stamp">
+              The match is weak. Read the source before relying on this.
             </p>
           )}
-
-          <div style={{ display: 'flex', gap: '0.5rem', marginTop: '1rem' }}>
-            <button
-              type="button"
-              className="secondary"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(state.response.answer);
-                } catch {
-                  // ignore
-                }
-              }}
-            >
-              Copy answer
-            </button>
-            <Link href="/search" className="button secondary">
-              Search instead
-            </Link>
-          </div>
-
-          <p className="muted" style={{ fontSize: '0.8rem', marginTop: '0.75rem' }}>
-            Question: “{state.question}” · Confidence: {state.response.confidence} ·{' '}
-            {state.response.grounded ? 'Grounded in official documents' : 'Not grounded'}
+          <h3 className="mt-6 font-semibold">Sources</h3>
+          <ol className="mt-2 divide-y divide-line border-y border-line">
+            {result.citations.map((citation, index) => (
+              <li key={`${citation.document_id}-${index}`} className="flex gap-3 py-3">
+                <span className="w-7 shrink-0 text-ink-soft">[{index + 1}]</span>
+                <span>
+                  <Link href={`/documents/${citation.document_id}`} className="link">
+                    {citation.document_title}
+                  </Link>
+                  {citation.page !== null && (
+                    <span className="text-ink-soft">, page {citation.page}</span>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ol>
+          <p className="mt-3 text-sm text-ink-soft">
+            This answer was written by AI. The source documents are what count.
           </p>
-        </div>
+        </>
+      ) : (
+        <>
+          <p className="mt-2 max-w-prose text-xl">
+            No official document confirms an answer to this.
+          </p>
+          <p className="mt-2 max-w-prose text-ink-soft">
+            Search may still turn up something related, or your department office can tell you.
+          </p>
+          <ButtonLink
+            href={`/search?q=${encodeURIComponent(question.slice(0, 200))}`}
+            variant="secondary"
+            className="mt-4"
+          >
+            Search for it
+          </ButtonLink>
+        </>
       )}
+    </article>
+  );
+}
 
-      <p style={{ marginTop: '1.5rem' }}>
-        <Link href="/search">← Back to search</Link> · <Link href="/">Home</Link>
-      </p>
-    </main>
+export default function AskPage() {
+  return (
+    <Suspense fallback={<LoadingRows />}>
+      <AskContent />
+    </Suspense>
   );
 }

@@ -34,3 +34,16 @@ Ideas that are useful but intentionally deferred. Revisit after MVP validation; 
 
 - Backup/restore verification scripts (Phase 9).
 - Load-testing for search and async processing (Phase 9).
+
+## Findings from the frontend rebuild (2026-12-27)
+
+In priority order. The original list also had file access, audience enforcement, draft leaks and
+metadata that could not be cleared; those are fixed.
+
+1. **Ask can state a wrong date and cite a real document.** The default mock LLM returns a canned answer.
+2. **Notifications are never created.** Nothing calls the deadline-reminder service, and publishing notifies nobody.
+3. **Semantic search has no minimum similarity.** Unrelated queries still return results, so "found nothing" analytics stay almost empty.
+4. **Rate limits are keyed by IP.** Members behind one campus address share 10 sign-ins and 60 searches a minute.
+5. **Retry processing is likely a no-op.** It reuses the failed job's `jobId`, which BullMQ ignores while the failed job is retained.
+6. **Reported missing searches are write-only.** `/search/unresolved` stores them; the admin analytics read a different table.
+7. **No API for users and roles**, a new file version, or actor names in the audit log.

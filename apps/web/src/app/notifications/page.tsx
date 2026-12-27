@@ -1,188 +1,91 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
 
-import { ApiError, apiRequest } from '../../lib/api';
-import { getSession } from '../../lib/auth';
-
-interface Notification {
-  id: string;
-  title: string;
-  body: string;
-  type: string;
-  entity_type: string | null;
-  entity_id: string | null;
-  read_at: string | null;
-  created_at: string;
-}
-
-type LoadState =
-  | { phase: 'loading' }
-  | { phase: 'error'; message: string }
-  | { phase: 'empty' }
-  | { phase: 'ready'; notifications: Notification[]; unread: number };
+import { Button } from '../../components/ui/button';
+import { EmptyState, ErrorMessage, LoadingRows, PageHeader } from '../../components/ui/feedback';
+import { useToast } from '../../components/ui/toast';
+import { authed, authedEnvelope, errorMessage } from '../../lib/api';
+import { formatDateTime } from '../../lib/format';
+import type { Notification } from '../../lib/types';
+import { useResource } from '../../lib/use-resource';
 
 export default function NotificationsPage() {
-  const router = useRouter();
-  const [state, setState] = useState<LoadState>({ phase: 'loading' });
+  const showToast = useToast();
+  const notifications = useResource('notifications', () =>
+    authedEnvelope<Notification[], { unread_count: number }>('/notifications?limit=100'),
+  );
+  const items = notifications.data?.data;
+  const unread = notifications.data?.meta?.unread_count ?? 0;
 
-  async function load() {
-    const session = getSession();
-    if (!session) {
-      router.replace('/login');
-      return;
-    }
+  async function markRead(path: string) {
     try {
-      const res = await apiRequest<Notification[]>('/notifications', {
-        token: session.accessToken,
-        institutionId: session.institutionId,
-      });
-      // The API returns { data: Notification[], meta: { unread_count } } but apiRequest unwraps data
-      // For this page, we need to use apiEnvelopeRequest to get meta, but for MVP we just use data
-      const data = Array.isArray(res) ? res : [];
-      if (data.length === 0) {
-        setState({ phase: 'empty' });
-      } else {
-        // Count unread client-side
-        const unread = data.filter((n) => !n.read_at).length;
-        setState({ phase: 'ready', notifications: data, unread });
-      }
+      await authed(path, { method: 'POST' });
+      window.dispatchEvent(new Event('notifications:changed'));
+      await notifications.reload();
     } catch (error) {
-      if (error instanceof ApiError && error.statusCode === 401) {
-        router.replace('/login');
-        return;
-      }
-      setState({
-        phase: 'error',
-        message: error instanceof Error ? error.message : 'Failed to load notifications.',
-      });
+      showToast(errorMessage(error), { failed: true });
     }
-  }
-
-  useEffect(() => {
-    void load();
-  }, []);
-
-  async function handleMarkRead(id: string) {
-    const session = getSession();
-    if (!session) return;
-    try {
-      await apiRequest(`/notifications/${id}/read`, {
-        method: 'POST',
-        token: session.accessToken,
-        institutionId: session.institutionId,
-      });
-      void load();
-    } catch {
-      // ignore
-    }
-  }
-
-  async function handleMarkAll() {
-    const session = getSession();
-    if (!session) return;
-    try {
-      await apiRequest('/notifications/read-all', {
-        method: 'POST',
-        token: session.accessToken,
-        institutionId: session.institutionId,
-      });
-      void load();
-    } catch {
-      // ignore
-    }
-  }
-
-  if (state.phase === 'loading') {
-    return (
-      <main>
-        <p>Loading notifications…</p>
-      </main>
-    );
-  }
-
-  if (state.phase === 'error') {
-    return (
-      <main>
-        <p className="error" role="alert">
-          {state.message}
-        </p>
-        <button type="button" onClick={() => void load()}>
-          Retry
-        </button>
-      </main>
-    );
-  }
-
-  if (state.phase === 'empty') {
-    return (
-      <main>
-        <h1>Notifications</h1>
-        <div className="card">
-          <p className="muted">No notifications yet.</p>
-          <p className="muted">Relevant new notices and deadlines will appear here.</p>
-        </div>
-      </main>
-    );
   }
 
   return (
-    <main>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h1>Notifications</h1>
-        {state.unread > 0 && (
-          <button type="button" className="secondary" onClick={() => void handleMarkAll()}>
-            Mark all as read ({state.unread})
-          </button>
-        )}
-      </div>
-      <p className="muted">
-        {state.notifications.length} notifications · {state.unread} unread
-      </p>
-
-      <div style={{ display: 'grid', gap: '1rem' }}>
-        {state.notifications.map((n) => (
-          <article
-            key={n.id}
-            className="card"
-            style={{
-              margin: 0,
-              opacity: n.read_at ? 0.7 : 1,
-              borderLeft: n.read_at ? undefined : '4px solid #3b82f6',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
-              <h2 style={{ margin: 0, fontSize: '1.05rem' }}>{n.title}</h2>
-              <span className={`badge ${n.type.toLowerCase()}`}>{n.type}</span>
-            </div>
-            <p style={{ margin: '0.5rem 0' }}>{n.body}</p>
-            <p className="muted" style={{ fontSize: '0.85rem' }}>
-              {new Date(n.created_at).toLocaleString()} · {n.read_at ? 'Read' : 'Unread'}
-              {n.entity_type && n.entity_id
-                ? ` · ${n.entity_type}: ${n.entity_id.slice(0, 8)}`
-                : ''}
-            </p>
-            <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem' }}>
-              {!n.read_at && (
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => void handleMarkRead(n.id)}
+    <>
+      <PageHeader
+        title="Notifications"
+        action={
+          unread > 0 && (
+            <Button variant="secondary" onClick={() => void markRead('/notifications/read-all')}>
+              Mark all as read
+            </Button>
+          )
+        }
+      >
+        {items && items.length > 0 && (unread > 0 ? `${unread} unread` : 'You’re up to date.')}
+      </PageHeader>
+      {notifications.error ? (
+        <ErrorMessage message={notifications.error} onRetry={() => void notifications.reload()} />
+      ) : !items ? (
+        <LoadingRows />
+      ) : items.length === 0 ? (
+        <EmptyState title="No notifications yet">
+          Deadline reminders for documents that concern you will appear here.
+        </EmptyState>
+      ) : (
+        <ul className="max-w-3xl divide-y divide-line border-y border-line">
+          {items.map((item) => (
+            <li key={item.id} className="flex flex-wrap items-start justify-between gap-3 py-4">
+              <div className="min-w-0 flex-1 basis-60">
+                <h2 className={item.read_at ? '' : 'font-semibold'}>
+                  {!item.read_at && (
+                    <span className="mr-2 rounded bg-paper-notice px-1.5 py-0.5 text-sm">New</span>
+                  )}
+                  {item.title}
+                </h2>
+                <p className="mt-1 max-w-prose text-ink-soft">{item.body}</p>
+                <p className="mt-1 text-sm text-ink-soft">{formatDateTime(item.created_at)}</p>
+                {item.entity_type === 'document' && item.entity_id && (
+                  <Link
+                    href={`/documents/${item.entity_id}`}
+                    className="link mt-1 inline-block"
+                    aria-label={`Open the document for: ${item.title}`}
+                  >
+                    Open the document
+                  </Link>
+                )}
+              </div>
+              {!item.read_at && (
+                <Button
+                  variant="quiet"
+                  aria-label={`Mark as read: ${item.title}`}
+                  onClick={() => void markRead(`/notifications/${item.id}/read`)}
                 >
                   Mark as read
-                </button>
+                </Button>
               )}
-              {n.entity_type === 'document' && n.entity_id && (
-                <Link href={`/documents/${n.entity_id}`} className="button secondary">
-                  Open document
-                </Link>
-              )}
-            </div>
-          </article>
-        ))}
-      </div>
-    </main>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }

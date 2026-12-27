@@ -113,3 +113,17 @@ Development must support local OCR, embeddings, and LLM execution.
 ### Rationale
 
 Enables low-cost development, privacy-preserving testing, and eventual private/on-premise deployments.
+
+---
+
+## ADR-008 — Web visual identity: the notice board
+
+**Status:** Proposed
+
+### Decision
+
+The web app is styled as a college notice board: a baize green board, with each document shown as a dated sheet whose paper colour is its type. Anek Latin and Anek Devanagari are self-hosted. The institution's name leads the interface; the product name lives only in `apps/web/src/lib/brand.ts`.
+
+### Rationale
+
+Paper colour is an existing office convention, so it carries meaning rather than decoration. One type family covers English and Hindi. Self-hosting fonts satisfies the CSP, which blocked the earlier Google Fonts import.

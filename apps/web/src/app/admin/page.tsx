@@ -1,300 +1,108 @@
 'use client';
 
-import { hasCapability, type Role } from '@ikp/shared';
+import type { DocumentStatus } from '@ikp/shared';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
 
-import { ApiError, apiRequest } from '../../lib/api';
-import { clearSession, getSession } from '../../lib/auth';
+import { DocumentList, DocumentRow } from '../../components/documents/sheet';
+import { ButtonLink } from '../../components/ui/button';
+import { ErrorMessage, LoadingRows, PageHeader } from '../../components/ui/feedback';
+import { Icon } from '../../components/ui/icons';
+import { authedEnvelope } from '../../lib/api';
+import { useAuth } from '../../lib/auth-context';
+import { STATUS_LABELS } from '../../lib/format';
+import type { DocumentListItem } from '../../lib/types';
+import { useResource } from '../../lib/use-resource';
 
-interface Institution {
-  id: string;
-  name: string;
-  slug: string;
-  timezone: string;
-  settings: Record<string, unknown>;
-}
+const STAGES: DocumentStatus[] = ['DRAFT', 'IN_REVIEW', 'APPROVED', 'PUBLISHED'];
 
-interface Department {
-  id: string;
-  name: string;
-  code: string;
-  status: string;
-}
-
-interface MeResponse {
-  id: string;
-  name: string;
-  email: string;
-  memberships: { institution_id: string; role: Role }[];
-}
-
-type LoadState = { phase: 'loading' } | { phase: 'error'; message: string } | { phase: 'ready' };
-
-export default function AdminPage() {
-  const router = useRouter();
-  const [state, setState] = useState<LoadState>({ phase: 'loading' });
-  const [institution, setInstitution] = useState<Institution | null>(null);
-  const [departments, setDepartments] = useState<Department[]>([]);
-  const [canManage, setCanManage] = useState(false);
-
-  const [newName, setNewName] = useState('');
-  const [newCode, setNewCode] = useState('');
-  const [institutionName, setInstitutionName] = useState('');
-  const [institutionTimezone, setInstitutionTimezone] = useState('');
-  const [formError, setFormError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-
-  async function refresh() {
-    const session = getSession();
-    if (!session) {
-      router.replace('/login');
-      return;
-    }
-    const [me, current, list] = await Promise.all([
-      apiRequest<MeResponse>('/auth/me', { token: session.accessToken }),
-      apiRequest<Institution>('/institutions/current', {
-        token: session.accessToken,
-        institutionId: session.institutionId,
+export default function AdminOverviewPage() {
+  const { can } = useAuth();
+  // Only approvers may filter the list by an unpublished status.
+  const seesStages = can('document.approve');
+  const stages = useResource(seesStages ? 'stages' : null, () =>
+    Promise.all(
+      STAGES.map(async (status) => {
+        const { meta } = await authedEnvelope<unknown, { total: number }>(
+          `/documents?status=${status}&limit=1`,
+        );
+        return { status, total: meta?.total ?? 0 };
       }),
-      apiRequest<Department[]>('/departments?page=1&limit=100', {
-        token: session.accessToken,
-        institutionId: session.institutionId,
-      }),
-    ]);
-    const membership = me.memberships.find((m) => m.institution_id === session.institutionId);
-    setCanManage(membership ? hasCapability(membership.role, 'departments.manage') : false);
-    setInstitution(current);
-    setInstitutionName(current.name);
-    setInstitutionTimezone(current.timezone);
-    setDepartments(list);
-    setState({ phase: 'ready' });
-  }
-
-  useEffect(() => {
-    refresh().catch((error) => {
-      if (error instanceof ApiError && error.statusCode === 401) {
-        clearSession();
-        router.replace('/login');
-        return;
-      }
-      setState({
-        phase: 'error',
-        message: error instanceof Error ? error.message : 'Failed to load admin data.',
-      });
-    });
-  }, [router]);
-
-  async function createDepartment(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setFormError(null);
-    setNotice(null);
-    const session = getSession();
-    if (!session) return;
-    try {
-      await apiRequest('/departments', {
-        method: 'POST',
-        token: session.accessToken,
-        institutionId: session.institutionId,
-        body: { name: newName, code: newCode },
-      });
-      setNewName('');
-      setNewCode('');
-      await refresh();
-      setNotice('Department created.');
-    } catch (error) {
-      setFormError(error instanceof Error ? error.message : 'Creation failed.');
-    }
-  }
-
-  async function deactivateDepartment(department: Department) {
-    setFormError(null);
-    setNotice(null);
-    const session = getSession();
-    if (!session) return;
-    try {
-      await apiRequest(`/departments/${department.id}`, {
-        method: 'DELETE',
-        token: session.accessToken,
-        institutionId: session.institutionId,
-      });
-      await refresh();
-      setNotice(`Department "${department.name}" deactivated.`);
-    } catch (error) {
-      setFormError(error instanceof Error ? error.message : 'Deactivation failed.');
-    }
-  }
-
-  async function reactivateDepartment(department: Department) {
-    setFormError(null);
-    setNotice(null);
-    const session = getSession();
-    if (!session) return;
-    try {
-      await apiRequest(`/departments/${department.id}`, {
-        method: 'PATCH',
-        token: session.accessToken,
-        institutionId: session.institutionId,
-        body: { status: 'ACTIVE' },
-      });
-      await refresh();
-      setNotice(`Department "${department.name}" reactivated.`);
-    } catch (error) {
-      setFormError(error instanceof Error ? error.message : 'Reactivation failed.');
-    }
-  }
-
-  async function saveInstitution(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setFormError(null);
-    setNotice(null);
-    const session = getSession();
-    if (!session) return;
-    try {
-      await apiRequest('/institutions/current', {
-        method: 'PATCH',
-        token: session.accessToken,
-        institutionId: session.institutionId,
-        body: { name: institutionName, timezone: institutionTimezone },
-      });
-      await refresh();
-      setNotice('Institution settings saved.');
-    } catch (error) {
-      setFormError(error instanceof Error ? error.message : 'Save failed.');
-    }
-  }
-
-  if (state.phase === 'loading') {
-    return (
-      <main className="auth-main">
-        <p>Loading admin panel…</p>
-      </main>
-    );
-  }
-
-  if (state.phase === 'error') {
-    return (
-      <main className="auth-main">
-        <p className="error" role="alert">
-          {state.message}
-        </p>
-        <Link href="/login">Back to sign in</Link>
-      </main>
-    );
-  }
+    ),
+  );
+  const waiting = useResource(seesStages ? 'waiting' : 'latest', () =>
+    authedEnvelope<DocumentListItem[]>(
+      seesStages ? '/documents/review-queue?limit=5&sort=oldest' : '/documents?limit=5',
+    ),
+  );
 
   return (
-    <div>
-      {notice && (
-        <p className="notice" role="status">
-          {notice}
-        </p>
-      )}
-      {formError && (
-        <p className="error" role="alert">
-          {formError}
-        </p>
-      )}
+    <>
+      <PageHeader
+        title="Overview"
+        action={
+          <ButtonLink href="/admin/documents/upload">
+            <Icon name="upload" />
+            Upload document
+          </ButtonLink>
+        }
+      />
 
-      {institution && (
-        <section className="card">
-          <h2>Institution</h2>
-          <p className="muted">
-            {institution.slug} · {institution.name}
-          </p>
-          <form className="form" onSubmit={saveInstitution}>
-            <label htmlFor="institution-name">Name</label>
-            <input
-              id="institution-name"
-              value={institutionName}
-              disabled={!canManage}
-              onChange={(event) => setInstitutionName(event.target.value)}
-            />
-            <label htmlFor="institution-timezone">Timezone</label>
-            <input
-              id="institution-timezone"
-              value={institutionTimezone}
-              disabled={!canManage}
-              onChange={(event) => setInstitutionTimezone(event.target.value)}
-            />
-            {canManage && <button type="submit">Save institution settings</button>}
-          </form>
+      {seesStages && (
+        <section aria-labelledby="stages" className="mb-10">
+          <h2 id="stages" className="sr-only">
+            Documents at each stage
+          </h2>
+          {stages.error ? (
+            <ErrorMessage message={stages.error} onRetry={() => void stages.reload()} />
+          ) : (
+            <ol className="grid grid-cols-2 gap-px overflow-hidden rounded-lg bg-line sm:grid-cols-4">
+              {STAGES.map((status) => (
+                <li key={status}>
+                  <Link
+                    href={`/admin/documents?status=${status}`}
+                    className="block h-full bg-white p-4 hover:bg-baize-tint"
+                  >
+                    <span>{STATUS_LABELS[status]}</span>
+                    <span className="type-sign block text-2xl">
+                      {stages.data?.find((stage) => stage.status === status)?.total ?? '–'}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ol>
+          )}
         </section>
       )}
 
-      <section className="card">
-        <h2>Departments</h2>
-        {departments.length === 0 ? (
-          <p className="muted">No departments yet.</p>
+      <section aria-labelledby="waiting">
+        <h2 id="waiting" className="type-sign mb-3 text-xl">
+          {seesStages ? 'Waiting for review' : 'Latest documents'}
+        </h2>
+        {waiting.error ? (
+          <ErrorMessage message={waiting.error} onRetry={() => void waiting.reload()} />
+        ) : !waiting.data ? (
+          <LoadingRows count={3} />
+        ) : waiting.data.data.length === 0 ? (
+          <p className="border-y border-line py-4 text-ink-soft">
+            {seesStages ? 'Nothing is waiting for review.' : 'No documents yet.'}
+          </p>
         ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Code</th>
-                <th>Status</th>
-                {canManage && <th>Actions</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {departments.map((department) => (
-                <tr key={department.id}>
-                  <td>{department.name}</td>
-                  <td>{department.code}</td>
-                  <td>
-                    <span className={`badge ${department.status.toLowerCase()}`}>
-                      {department.status}
-                    </span>
-                  </td>
-                  {canManage && department.status === 'ACTIVE' && (
-                    <td>
-                      <button
-                        type="button"
-                        className="danger"
-                        onClick={() => void deactivateDepartment(department)}
-                      >
-                        Deactivate
-                      </button>
-                    </td>
-                  )}
-                  {canManage && department.status !== 'ACTIVE' && (
-                    <td>
-                      <button
-                        type="button"
-                        className="secondary"
-                        onClick={() => void reactivateDepartment(department)}
-                      >
-                        Activate
-                      </button>
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-
-        {canManage && (
-          <form className="form inline" onSubmit={createDepartment}>
-            <input
-              placeholder="Department name"
-              aria-label="Department name"
-              value={newName}
-              onChange={(event) => setNewName(event.target.value)}
-              required
-            />
-            <input
-              placeholder="Code (e.g. CSE)"
-              aria-label="Department code"
-              value={newCode}
-              onChange={(event) => setNewCode(event.target.value)}
-              required
-            />
-            <button type="submit">Add department</button>
-          </form>
+          <DocumentList label={seesStages ? 'Waiting for review' : 'Latest documents'}>
+            {waiting.data.data.map((document) => (
+              <DocumentRow
+                key={document.id}
+                href={`/admin/documents/${document.id}`}
+                title={document.title}
+                type={document.document_type}
+                status={document.status}
+                date={document.published_at}
+                department={document.department?.name}
+                showStatus={!seesStages}
+              />
+            ))}
+          </DocumentList>
         )}
       </section>
-    </div>
+    </>
   );
 }

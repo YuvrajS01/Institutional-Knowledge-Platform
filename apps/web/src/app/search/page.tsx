@@ -1,526 +1,298 @@
 'use client';
 
+import { DOCUMENT_TYPES, type DocumentType } from '@ikp/shared';
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useState } from 'react';
 
-import { ApiError, apiEnvelopeRequest } from '../../lib/api';
-import { getSession } from '../../lib/auth';
+import { DocumentList, DocumentRow, PAPER } from '../../components/documents/sheet';
+import { Button, ButtonLink } from '../../components/ui/button';
+import { EmptyState, ErrorMessage, LoadingRows } from '../../components/ui/feedback';
+import { SelectField, TextField } from '../../components/ui/field';
+import { Icon } from '../../components/ui/icons';
+import { useToast } from '../../components/ui/toast';
+import { authed, errorMessage } from '../../lib/api';
+import { plural, TYPE_LABELS } from '../../lib/format';
+import type { Department } from '../../lib/types';
+import { useResource } from '../../lib/use-resource';
 
 interface SearchResult {
   document_id: string;
   title: string;
-  score: number;
-  summary: string | null;
+  document_type: DocumentType;
+  department_id: string | null;
   match_reasons: string[];
   published_at: string | null;
-  is_current: boolean;
-  lexical_score?: number;
-  semantic_score?: number;
 }
 
-interface SearchResponse {
-  query: string;
-  results: SearchResult[];
-  facets: {
-    departments: { id: string; name: string; count: number }[];
-    document_types?: { type: string; count: number }[];
+const MORE_FILTERS = ['department', 'since', 'year', 'course', 'semester', 'tag'] as const;
+const SINCE_OPTIONS = [
+  { value: '30', label: 'Last 30 days' },
+  { value: '180', label: 'Last 6 months' },
+  { value: '365', label: 'Last year' },
+];
+
+/** The API ranks at most 40 candidates per query, so one request returns all of them. */
+const RESULT_LIMIT = 50;
+
+function apiQuery(params: URLSearchParams): string {
+  const query = new URLSearchParams({
+    q: params.get('q')?.trim() ?? '',
+    limit: String(RESULT_LIMIT),
+  });
+  const copy = (from: string, to: string) => {
+    const value = params.get(from)?.trim();
+    if (value) query.set(to, value);
   };
+  copy('type', 'document_type');
+  copy('department', 'department_id');
+  copy('year', 'academic_year');
+  copy('course', 'course');
+  copy('semester', 'semester');
+  copy('tag', 'tag');
+  const days = Number(params.get('since'));
+  if (days > 0) {
+    query.set('published_from', new Date(Date.now() - days * 86_400_000).toISOString());
+  }
+  return query.toString();
 }
 
-interface SearchMeta {
-  total: number;
-  latency_ms: number;
+function matchReason(reasons: string[]): string {
+  if (reasons.includes('lexical')) return 'Contains your words';
+  return reasons.includes('semantic') ? 'Similar in meaning' : '';
 }
-
-type SearchState =
-  | { phase: 'idle' }
-  | { phase: 'loading' }
-  | { phase: 'error'; message: string }
-  | { phase: 'empty'; query: string }
-  | {
-      phase: 'success';
-      query: string;
-      results: SearchResult[];
-      meta: SearchMeta;
-      facets: SearchResponse['facets'];
-    };
 
 function SearchContent() {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const initialQuery = searchParams.get('q') ?? '';
-  const [query, setQuery] = useState(initialQuery);
-  const [departmentId, setDepartmentId] = useState(searchParams.get('department_id') ?? '');
-  const [documentType, setDocumentType] = useState(searchParams.get('document_type') ?? '');
-  const [academicYear, setAcademicYear] = useState(searchParams.get('academic_year') ?? '');
-  const [course, setCourse] = useState(searchParams.get('course') ?? '');
-  const [semester, setSemester] = useState(searchParams.get('semester') ?? '');
-  const [tag, setTag] = useState(searchParams.get('tag') ?? '');
-  const [showAdvanced, setShowAdvanced] = useState(
-    Boolean(
-      searchParams.get('academic_year') ||
-      searchParams.get('course') ||
-      searchParams.get('semester') ||
-      searchParams.get('tag'),
-    ),
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const showToast = useToast();
+  const q = params.get('q')?.trim() ?? '';
+  const type = params.get('type') ?? '';
+  const activeMore = MORE_FILTERS.filter((name) => params.get(name)).length;
+  const [showMore, setShowMore] = useState(activeMore > 0);
+  const [reportedQuery, setReportedQuery] = useState<string | null>(null);
+
+  const departments = useResource('departments', () =>
+    authed<Department[]>('/departments?page=1&limit=100'),
   );
-  const [page, setPage] = useState(Number(searchParams.get('page') ?? '1'));
-  const [state, setState] = useState<SearchState>(
-    initialQuery ? { phase: 'loading' } : { phase: 'idle' },
+  const search = useResource(q ? params.toString() : null, () =>
+    authed<{ results: SearchResult[] }>(`/search?${apiQuery(params)}`),
   );
+  const results = search.data?.results;
+  const departmentName = (id: string | null) =>
+    departments.data?.find((department) => department.id === id)?.name;
 
-  type SearchOpts = {
-    page: number;
-    departmentId: string;
-    documentType: string;
-    academicYear: string;
-    course: string;
-    semester: string;
-    tag: string;
-  };
-
-  async function executeSearch(q: string, opts: SearchOpts) {
-    const trimmed = q.trim();
-    if (!trimmed) {
-      setState({ phase: 'idle' });
-      return;
+  function update(changes: Record<string, string>) {
+    const next = new URLSearchParams(params.toString());
+    for (const [name, value] of Object.entries(changes)) {
+      if (value.trim()) next.set(name, value.trim());
+      else next.delete(name);
     }
-    const session = getSession();
-    if (!session) {
-      router.replace('/login');
-      return;
-    }
-    setState({ phase: 'loading' });
-    const params = new URLSearchParams({
-      q: trimmed,
-      page: String(opts.page),
-      limit: '20',
-    });
-    if (opts.departmentId) params.set('department_id', opts.departmentId);
-    if (opts.documentType) params.set('document_type', opts.documentType);
-    if (opts.academicYear) params.set('academic_year', opts.academicYear);
-    if (opts.course) params.set('course', opts.course);
-    if (opts.semester) params.set('semester', opts.semester);
-    if (opts.tag) params.set('tag', opts.tag);
+    router.push(`${pathname}?${next.toString()}`, { scroll: false });
+  }
 
+  const clearFilters = () =>
+    update(Object.fromEntries(['type', ...MORE_FILTERS].map((name) => [name, ''])));
+
+  async function reportMissing() {
     try {
-      const full = await apiEnvelopeRequest<SearchResponse, SearchMeta>(
-        `/search?${params.toString()}`,
-        {
-          token: session.accessToken,
-          institutionId: session.institutionId,
-        },
-      );
-      const data = full.data;
-      const meta = full.meta ?? { total: data.results.length, latency_ms: 0 };
-      if (data.results.length === 0) {
-        setState({ phase: 'empty', query: trimmed });
-      } else {
-        setState({
-          phase: 'success',
-          query: trimmed,
-          results: data.results,
-          meta,
-          facets: data.facets,
-        });
-      }
+      await authed('/search/unresolved', { method: 'POST', body: { query: q, context: {} } });
+      setReportedQuery(q);
+      showToast('Reported as missing');
     } catch (error) {
-      if (error instanceof ApiError && error.statusCode === 401) {
-        router.replace('/login');
-        return;
-      }
-      setState({
-        phase: 'error',
-        message: error instanceof Error ? error.message : 'Search failed.',
-      });
+      showToast(errorMessage(error), { failed: true });
     }
-  }
-
-  // Initial load from URL
-  useEffect(() => {
-    if (initialQuery) {
-      void executeSearch(initialQuery, {
-        page,
-        departmentId,
-        documentType,
-        academicYear,
-        course,
-        semester,
-        tag,
-      });
-    }
-  }, []);
-
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const params = new URLSearchParams();
-    if (query.trim()) params.set('q', query.trim());
-    if (departmentId) params.set('department_id', departmentId);
-    if (documentType) params.set('document_type', documentType);
-    if (academicYear) params.set('academic_year', academicYear);
-    if (course) params.set('course', course);
-    if (semester) params.set('semester', semester);
-    if (tag) params.set('tag', tag);
-    if (page !== 1) params.set('page', String(page));
-    router.push(`/search?${params.toString()}`);
-    void executeSearch(query, {
-      page,
-      departmentId,
-      documentType,
-      academicYear,
-      course,
-      semester,
-      tag,
-    });
-  }
-
-  function handlePageChange(newPage: number) {
-    setPage(newPage);
-    const params = new URLSearchParams(searchParams.toString());
-    params.set('page', String(newPage));
-    router.push(`/search?${params.toString()}`);
-    void executeSearch(query || initialQuery, {
-      page: newPage,
-      departmentId,
-      documentType,
-      academicYear,
-      course,
-      semester,
-      tag,
-    });
-  }
-
-  function clearFilters() {
-    setDepartmentId('');
-    setDocumentType('');
-    setAcademicYear('');
-    setCourse('');
-    setSemester('');
-    setTag('');
-    setShowAdvanced(false);
   }
 
   return (
-    <main>
-      <h1>Search</h1>
-      <p className="muted">
-        Find the authoritative source — even when you only remember the meaning. Or{' '}
-        <Link href="/ask">Ask Institution</Link> for a grounded answer with citations.
-      </p>
-
-      <form className="form" onSubmit={handleSubmit} role="search" aria-label="Document search">
-        <label htmlFor="search-q">Search</label>
-        <input
-          id="search-q"
-          type="search"
-          placeholder="Search anything in your institution…"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          aria-label="Search query"
-        />
-
-        <div className="form inline">
-          <label htmlFor="search-dept" className="muted" style={{ minWidth: 'auto' }}>
-            Department
-          </label>
-          <select
-            id="search-dept"
-            value={departmentId}
-            onChange={(e) => setDepartmentId(e.target.value)}
-            aria-label="Department filter"
-            style={{
-              padding: '0.5rem 0.75rem',
-              border: '1px solid #d1d5db',
-              borderRadius: '0.375rem',
-            }}
-          >
-            <option value="">All departments</option>
-          </select>
-
-          <label htmlFor="search-type" className="muted" style={{ minWidth: 'auto' }}>
-            Type
-          </label>
-          <select
-            id="search-type"
-            value={documentType}
-            onChange={(e) => setDocumentType(e.target.value)}
-            aria-label="Document type filter"
-            style={{
-              padding: '0.5rem 0.75rem',
-              border: '1px solid #d1d5db',
-              borderRadius: '0.375rem',
-            }}
-          >
-            <option value="">All types</option>
-            <option value="NOTICE">Notice</option>
-            <option value="CIRCULAR">Circular</option>
-            <option value="POLICY">Policy</option>
-            <option value="FORM">Form</option>
-            <option value="SCHEDULE">Schedule</option>
-            <option value="REPORT">Report</option>
-            <option value="OTHER">Other</option>
-          </select>
-
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => setShowAdvanced((v) => !v)}
-            aria-expanded={showAdvanced}
-            aria-controls="advanced-filters"
-          >
-            {showAdvanced ? 'Hide filters' : 'More filters'}
-          </button>
-
-          {(departmentId || documentType || academicYear || course || semester || tag) && (
-            <button type="button" className="secondary" onClick={clearFilters}>
-              Clear
-            </button>
-          )}
-        </div>
-
-        {showAdvanced && (
-          <div
-            id="advanced-filters"
-            className="card"
-            style={{ margin: 0, padding: '1rem', background: '#f8fafc' }}
-          >
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-                gap: '0.75rem',
-              }}
-            >
-              <div>
-                <label htmlFor="search-year" className="muted" style={{ fontSize: '0.85rem' }}>
-                  Academic year
-                </label>
-                <input
-                  id="search-year"
-                  type="text"
-                  placeholder="2023-2024"
-                  value={academicYear}
-                  onChange={(e) => setAcademicYear(e.target.value)}
-                  aria-label="Academic year filter"
-                  style={{ width: '100%', marginTop: '0.25rem' }}
-                />
-              </div>
-              <div>
-                <label htmlFor="search-course" className="muted" style={{ fontSize: '0.85rem' }}>
-                  Course
-                </label>
-                <input
-                  id="search-course"
-                  type="text"
-                  placeholder="BTECH"
-                  value={course}
-                  onChange={(e) => setCourse(e.target.value)}
-                  aria-label="Course filter"
-                  style={{ width: '100%', marginTop: '0.25rem' }}
-                />
-              </div>
-              <div>
-                <label htmlFor="search-sem" className="muted" style={{ fontSize: '0.85rem' }}>
-                  Semester
-                </label>
-                <input
-                  id="search-sem"
-                  type="number"
-                  min={1}
-                  max={12}
-                  placeholder="3"
-                  value={semester}
-                  onChange={(e) => setSemester(e.target.value)}
-                  aria-label="Semester filter"
-                  style={{ width: '100%', marginTop: '0.25rem' }}
-                />
-              </div>
-              <div>
-                <label htmlFor="search-tag" className="muted" style={{ fontSize: '0.85rem' }}>
-                  Tag
-                </label>
-                <input
-                  id="search-tag"
-                  type="text"
-                  placeholder="examination"
-                  value={tag}
-                  onChange={(e) => setTag(e.target.value)}
-                  aria-label="Tag filter"
-                  style={{ width: '100%', marginTop: '0.25rem' }}
-                />
-              </div>
-            </div>
-          </div>
-        )}
-
-        <button type="submit">Search</button>
+    <>
+      <h1 className="type-sign text-2xl">Search</h1>
+      <form
+        key={q}
+        role="search"
+        className="mt-4 flex gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          update({ q: String(new FormData(event.currentTarget).get('q') ?? '') });
+        }}
+      >
+        <label className="flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded border border-line-strong bg-white px-3 focus-within:border-baize">
+          <Icon name="search" className="h-5 w-5 text-baize" />
+          <span className="sr-only">Search documents</span>
+          <input
+            name="q"
+            type="search"
+            required
+            maxLength={200}
+            autoFocus={!q}
+            defaultValue={q}
+            placeholder="Describe it in your own words"
+            className="w-full min-w-0 bg-transparent text-lg outline-none placeholder:text-ink-soft"
+          />
+        </label>
+        <Button type="submit">Search</Button>
       </form>
 
-      {state.phase === 'idle' && (
-        <div className="card">
-          <p className="muted">Try asking:</p>
-          <ul className="muted">
-            <li>When is exam form submission?</li>
-            <li>Find the hostel fee notice</li>
-            <li>notice about late fee for forms</li>
-          </ul>
-        </div>
-      )}
-
-      {state.phase === 'loading' && (
-        <div className="card" aria-busy="true" aria-live="polite">
-          <p>Searching…</p>
-          <div className="muted">Looking for the authoritative source.</div>
-        </div>
-      )}
-
-      {state.phase === 'error' && (
-        <div className="card" role="alert">
-          <p className="error">{state.message}</p>
+      <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Document type">
+        {['', ...DOCUMENT_TYPES].map((value) => (
           <button
+            key={value || 'all'}
             type="button"
-            onClick={() =>
-              void executeSearch(query || initialQuery, {
-                page,
-                departmentId,
-                documentType,
-                academicYear,
-                course,
-                semester,
-                tag,
-              })
+            aria-pressed={type === value}
+            onClick={() => update({ type: value })}
+            className={`inline-flex min-h-11 items-center gap-2 rounded border px-3 ${type === value ? 'border-ink bg-ink text-white' : 'border-line-strong bg-white hover:border-ink'}`}
+          >
+            {value && (
+              <span
+                aria-hidden
+                className={`h-4 w-3 border border-ink/25 ${PAPER[value as DocumentType]}`}
+              />
+            )}
+            {value ? TYPE_LABELS[value as DocumentType] : 'All types'}
+          </button>
+        ))}
+        <Button
+          variant="quiet"
+          aria-expanded={showMore}
+          aria-controls="more-filters"
+          onClick={() => setShowMore((value) => !value)}
+        >
+          <Icon name="filter" />
+          {activeMore > 0 ? `More filters (${activeMore})` : 'More filters'}
+        </Button>
+      </div>
+
+      {showMore && (
+        <form
+          id="more-filters"
+          key={params.toString()}
+          className="mt-3 grid gap-4 rounded-lg bg-white p-4 sm:grid-cols-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const form = new FormData(event.currentTarget);
+            update(Object.fromEntries(MORE_FILTERS.map((n) => [n, String(form.get(n) ?? '')])));
+          }}
+        >
+          <SelectField
+            label="Department"
+            name="department"
+            defaultValue={params.get('department') ?? ''}
+          >
+            <option value="">Any department</option>
+            {departments.data?.map((department) => (
+              <option key={department.id} value={department.id}>
+                {department.name}
+              </option>
+            ))}
+          </SelectField>
+          <SelectField label="Published" name="since" defaultValue={params.get('since') ?? ''}>
+            <option value="">Any time</option>
+            {SINCE_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </SelectField>
+          <TextField
+            label="Academic year"
+            name="year"
+            placeholder="2026-27"
+            defaultValue={params.get('year') ?? ''}
+          />
+          <TextField
+            label="Course"
+            name="course"
+            placeholder="B.Tech"
+            defaultValue={params.get('course') ?? ''}
+          />
+          <TextField
+            label="Semester"
+            name="semester"
+            type="number"
+            min={1}
+            max={12}
+            defaultValue={params.get('semester') ?? ''}
+          />
+          <TextField label="Tag" name="tag" defaultValue={params.get('tag') ?? ''} />
+          <div className="flex gap-2 sm:col-span-3">
+            <Button type="submit">Apply filters</Button>
+            <Button variant="quiet" onClick={clearFilters}>
+              Clear filters
+            </Button>
+          </div>
+        </form>
+      )}
+
+      <div className="mt-6" aria-busy={search.loading}>
+        {!q ? (
+          <EmptyState title="Search by meaning, not just title">
+            Type what you remember, such as “notice about late fee for exam forms”. You don’t need
+            the exact wording.
+          </EmptyState>
+        ) : search.error ? (
+          <ErrorMessage message={search.error} onRetry={() => void search.reload()} />
+        ) : !results || search.loading ? (
+          <LoadingRows label="Searching" />
+        ) : results.length === 0 ? (
+          <EmptyState
+            title="No official document matches that search"
+            action={
+              <>
+                {(type || activeMore > 0) && <Button onClick={clearFilters}>Clear filters</Button>}
+                <Button
+                  variant="secondary"
+                  disabled={reportedQuery === q}
+                  onClick={() => void reportMissing()}
+                >
+                  {reportedQuery === q ? 'Reported as missing' : 'Report as missing'}
+                </Button>
+              </>
             }
           >
-            Retry
-          </button>
-        </div>
-      )}
-
-      {state.phase === 'empty' && (
-        <div className="card">
-          <h2>We couldn&apos;t find an official document matching that search.</h2>
-          <p className="muted">Suggestions:</p>
-          <ul className="muted">
-            <li>Try fewer words.</li>
-            <li>Remove date terms.</li>
-            <li>Search by department.</li>
-            <li>Try a broader phrase.</li>
-          </ul>
-          <p className="muted">Query: “{state.query}”</p>
-          <button
-            type="button"
-            className="secondary"
-            onClick={async () => {
-              const session = getSession();
-              if (!session) return;
-              try {
-                await apiEnvelopeRequest('/search/unresolved', {
-                  method: 'POST',
-                  token: session.accessToken,
-                  institutionId: session.institutionId,
-                  body: { query: state.query, context: {} },
-                });
-                alert('Saved as unresolved for admin review.');
-              } catch {
-                alert('Failed to save unresolved query.');
-              }
-            }}
-          >
-            Save as unresolved for admin review
-          </button>
-        </div>
-      )}
-
-      {state.phase === 'success' && (
-        <>
-          <div className="section-head">
-            <p className="muted">
-              {state.meta.total} results · {state.meta.latency_ms} ms
+            Try fewer words, a broader phrase, or leave out dates. If the document should be here,
+            report it so the office can see the gap.
+          </EmptyState>
+        ) : (
+          <>
+            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-3">
+              <p role="status" className="font-medium">
+                {plural(results.length, 'document')}
+              </p>
+              <Link href={`/ask?q=${encodeURIComponent(q)}`} className="link">
+                Ask this as a question
+              </Link>
+            </div>
+            <DocumentList label="Search results">
+              {results.map((result) => (
+                <DocumentRow
+                  key={result.document_id}
+                  href={`/documents/${result.document_id}`}
+                  title={result.title}
+                  type={result.document_type}
+                  date={result.published_at}
+                  department={departmentName(result.department_id)}
+                >
+                  <p className="mt-1 text-sm">{matchReason(result.match_reasons)}</p>
+                </DocumentRow>
+              ))}
+            </DocumentList>
+            <p className="mt-6 text-ink-soft">
+              Not what you need?{' '}
+              <ButtonLink variant="quiet" href="/documents" className="!px-1">
+                Browse all documents
+              </ButtonLink>
             </p>
-            <span className="muted">
-              {state.facets.departments.length > 0 && `Depts: ${state.facets.departments.length}`}
-              {state.facets.departments.length > 0 &&
-                state.facets.document_types &&
-                state.facets.document_types.length > 0 &&
-                ' · '}
-              {state.facets.document_types && state.facets.document_types.length > 0
-                ? `Types: ${state.facets.document_types.map((t) => `${t.type}(${t.count})`).join(', ')}`
-                : ''}
-            </span>
-          </div>
-
-          <div style={{ display: 'grid', gap: '1rem' }}>
-            {state.results.map((result) => (
-              <article key={result.document_id} className="card" style={{ margin: 0 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
-                  <h2 style={{ margin: 0, fontSize: '1.1rem' }}>
-                    <Link href={`/documents/${result.document_id}`}>{result.title}</Link>
-                  </h2>
-                  <span className={`badge ${result.is_current ? 'published' : 'archived'}`}>
-                    {result.is_current ? 'Current' : 'Not current'}
-                  </span>
-                </div>
-                <p className="muted" style={{ fontSize: '0.85rem' }}>
-                  {result.published_at
-                    ? new Date(result.published_at).toLocaleDateString()
-                    : 'Unpublished'}{' '}
-                  · Score {result.score.toFixed(3)}
-                  {result.match_reasons.length > 0 && ` · ${result.match_reasons.join(', ')}`}
-                </p>
-                {result.summary && <p>{result.summary}</p>}
-                <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem' }}>
-                  <Link href={`/documents/${result.document_id}`} className="button">
-                    Open
-                  </Link>
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={async () => {
-                      try {
-                        await navigator.clipboard.writeText(
-                          `${window.location.origin}/documents/${result.document_id}`,
-                        );
-                      } catch {
-                        // ignore
-                      }
-                    }}
-                  >
-                    Share
-                  </button>
-                </div>
-              </article>
-            ))}
-          </div>
-
-          <div className="pagination">
-            <button type="button" disabled={page <= 1} onClick={() => handlePageChange(page - 1)}>
-              Previous
-            </button>
-            <span className="muted">Page {page}</span>
-            <button
-              type="button"
-              disabled={state.results.length < 20}
-              onClick={() => handlePageChange(page + 1)}
-            >
-              Next
-            </button>
-          </div>
-        </>
-      )}
-    </main>
+          </>
+        )}
+      </div>
+    </>
   );
 }
 
 export default function SearchPage() {
   return (
-    <Suspense
-      fallback={
-        <main>
-          <p>Loading search…</p>
-        </main>
-      }
-    >
+    <Suspense fallback={<LoadingRows />}>
       <SearchContent />
     </Suspense>
   );

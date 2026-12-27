@@ -1,3 +1,4 @@
+import { audienceCondition, type Viewer } from '../../common/auth/document-access.js';
 import type { DbPool } from '../../infrastructure/db/db-pool.js';
 
 export interface ImportantDateQuery {
@@ -6,6 +7,8 @@ export interface ImportantDateQuery {
   department_id?: string;
   course?: string;
   semester?: number;
+  /** Who is asking. Without it, documents with a restricted audience are left out. */
+  viewer?: Viewer;
   page?: number;
   limit?: number;
 }
@@ -28,7 +31,10 @@ export interface ImportantDateView {
 export class DatesService {
   constructor(private readonly pool: DbPool) {}
 
-  async list(institutionId: string, query: ImportantDateQuery): Promise<{ data: ImportantDateView[]; total: number }> {
+  async list(
+    institutionId: string,
+    query: ImportantDateQuery,
+  ): Promise<{ data: ImportantDateView[]; total: number }> {
     if (!institutionId) throw new Error('institutionId required');
 
     const fromDate = query.from ? new Date(query.from) : null;
@@ -63,6 +69,13 @@ export class DatesService {
       conditions.push(`m.semester = $${params.length}`);
     }
 
+    conditions.push(
+      audienceCondition(query.viewer, (value) => {
+        params.push(value);
+        return `$${params.length}`;
+      }),
+    );
+
     const sql = `
       SELECT
         d.id as document_id,
@@ -71,8 +84,7 @@ export class DatesService {
         d.published_at,
         m.course,
         m.semester,
-        m.extracted_dates,
-        m.audience
+        m.extracted_dates
       FROM documents d
       JOIN document_metadata m ON m.document_id = d.id
       WHERE ${conditions.join(' AND ')}
@@ -93,7 +105,8 @@ export class DatesService {
 
       for (const entry of extracted as Array<Record<string, unknown>>) {
         const raw = (entry.raw as string) ?? '';
-        const isoDate = (entry.isoDate as string | null) ?? (entry.iso_date as string | null) ?? null;
+        const isoDate =
+          (entry.isoDate as string | null) ?? (entry.iso_date as string | null) ?? null;
         if (!isoDate) continue;
         const dateStr = isoDate;
         // Filter by from/to
@@ -102,7 +115,9 @@ export class DatesService {
 
         all.push({
           id: `${docId}-${raw}-${dateStr}`.replace(/\s+/g, '-'),
-          title: (entry.label as string | null) ? `${entry.label as string} — ${docTitle}` : docTitle,
+          title: (entry.label as string | null)
+            ? `${entry.label as string} — ${docTitle}`
+            : docTitle,
           date: dateStr,
           raw,
           type: (entry.type as string | null) ?? null,

@@ -55,33 +55,29 @@ export class DocumentMetadataRepository extends TenantRepository {
     );
   }
 
+  /** Changes only the fields given: `undefined` leaves a field alone, `null` clears it. */
   async update(
     documentId: string,
     institutionId: string,
     input: DocumentMetadataUpdateInput,
   ): Promise<void> {
     this.tenantId(institutionId);
+    const values: Record<string, unknown> = {
+      academic_year: input.academic_year,
+      course: input.course,
+      semester: input.semester,
+      audience: input.audience === null ? {} : input.audience,
+      tags: input.tags && JSON.stringify(input.tags),
+      extracted_dates: input.extracted_dates && JSON.stringify(input.extracted_dates),
+      extra: input.extra === null ? {} : input.extra,
+    };
+    const changes = Object.entries(values).filter(([, value]) => value !== undefined);
+    if (changes.length === 0) return;
     await this.pool.query(
       `UPDATE document_metadata
-       SET academic_year = COALESCE($2, academic_year),
-            course = COALESCE($3, course),
-            semester = COALESCE($4, semester),
-            audience = COALESCE($5, audience),
-            tags = COALESCE($6, tags),
-            extracted_dates = COALESCE($7, extracted_dates),
-            extra = COALESCE($8, extra),
-            updated_at = now()
+       SET ${changes.map(([column], index) => `${column} = $${index + 2}`).join(', ')}, updated_at = now()
        WHERE document_id = $1`,
-      [
-        documentId,
-        input.academic_year === undefined ? null : input.academic_year,
-        input.course === undefined ? null : input.course,
-        input.semester === undefined ? null : input.semester,
-        input.audience === undefined ? null : input.audience,
-        input.tags === undefined ? null : JSON.stringify(input.tags),
-        input.extracted_dates === undefined ? null : JSON.stringify(input.extracted_dates),
-        input.extra === undefined ? null : input.extra,
-      ],
+      [documentId, ...changes.map(([, value]) => value)],
     );
   }
 

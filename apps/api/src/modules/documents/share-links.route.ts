@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import type { FastifyPreHandler } from '../../common/auth/authorize.js';
+import { actorFrom } from '../../common/auth/document-access.js';
 import { AppError } from '../../common/errors.js';
 import type { DbPool } from '../../infrastructure/db/db-pool.js';
 
@@ -30,16 +31,18 @@ export async function registerShareLinksRoutes(
     async (request, reply) => {
       const parsed = paramsSchema.safeParse(request.params);
       if (!parsed.success) {
-        throw new AppError('VALIDATION_ERROR', 'One or more fields are invalid.', 422, parsed.error.flatten().fieldErrors);
+        throw new AppError(
+          'VALIDATION_ERROR',
+          'One or more fields are invalid.',
+          422,
+          parsed.error.flatten().fieldErrors,
+        );
       }
-      const actor = request as unknown as { institution?: { id: string; role: string } };
-      if (!actor.institution?.id) {
-        throw new AppError('VALIDATION_ERROR', 'Institution context is required.', 400);
-      }
+      const viewer = actorFrom(request);
       const result = await service.createShareLink(
-        actor.institution.id,
+        viewer.institutionId,
         parsed.data.document_id,
-        actor.institution.role,
+        viewer,
       );
       if (!result) {
         throw AppError.notFound('Document not found.');

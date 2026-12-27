@@ -18,7 +18,7 @@ export default tseslint.config(
   eslint.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    files: ['infra/migrations/**/*.js'],
+    files: ['infra/migrations/**/*.js', 'apps/web/tailwind.config.js', 'apps/web/postcss.config.js'],
     languageOptions: {
       globals: {
         exports: 'writable',

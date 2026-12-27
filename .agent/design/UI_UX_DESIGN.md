@@ -65,10 +65,8 @@ Many users will access the system from phones.
 
 ### Typography
 
-Recommended:
-- Inter
-- Geist
-- SF Pro-style system stack
+Anek Latin with Anek Devanagari (variable width, self-hosted). Page and section headings are set
+wide; document titles are set narrow so long titles stay readable. See ADR-008 for the web visual identity.
 
 Hierarchy:
 - Display: 36–48 px
@@ -97,7 +95,9 @@ Example:
 
 ### Color strategy
 
-Prefer neutral UI with one institution/product accent.
+Neutral pages with one product accent (baize green). Paper colours identify document type (notice,
+circular, policy, form, schedule, report) and are used for nothing else. The type is always written
+out as well, so meaning never depends on color.
 
 Semantic colors:
 - Success

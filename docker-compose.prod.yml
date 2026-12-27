@@ -27,19 +27,28 @@ services:
     restart: unless-stopped
 
   minio:
-    image: minio/minio:latest
+    # MinIO no longer publishes images to Docker Hub or Quay. This is Chainguard's build, pinned.
+    image: cgr.dev/chainguard/minio@sha256:c993248207127cc1e7d551822093bfc1c23b11b23fa27dea9b97544de95571b7
+    # The previous image ran as root, so existing volumes are owned by root.
+    user: '0:0'
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${S3_ACCESS_KEY:?S3_ACCESS_KEY required}
       MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:?S3_SECRET_KEY required}
     volumes:
       - minio_prod_data:/data
-    healthcheck:
-      test: ['CMD', 'mc', 'ready', 'local']
-      interval: 10s
-      timeout: 5s
-      retries: 10
     restart: unless-stopped
+
+  # Creates the (private) bucket. Retries until MinIO is up.
+  minio-init:
+    image: cgr.dev/chainguard/minio-client@sha256:6bca8665beeac562caf45207060372e49e24b60a94eded2107d78a10345852c3
+    depends_on:
+      - minio
+    environment:
+      MC_HOST_local: http://${S3_ACCESS_KEY}:${S3_SECRET_KEY}@minio:9000
+      MC_CONFIG_DIR: /tmp/mc
+    command: ['mb', '--ignore-existing', 'local/${S3_BUCKET:-institutional-documents}']
+    restart: on-failure:20
 
   api:
     build:
@@ -65,7 +74,7 @@ services:
       redis:
         condition: service_healthy
       minio:
-        condition: service_healthy
+        condition: service_started
     healthcheck:
       test: ['CMD', 'wget', '--spider', '-q', 'http://localhost:4000/health']
       interval: 10s
@@ -92,7 +101,7 @@ services:
       redis:
         condition: service_healthy
       minio:
-        condition: service_healthy
+        condition: service_started
     restart: unless-stopped
 
   web:

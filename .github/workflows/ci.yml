@@ -28,18 +28,14 @@ jobs:
           --health-timeout 5s
           --health-retries 10
       minio:
-        image: minio/minio:latest
+        # MinIO no longer publishes images to Docker Hub or Quay. This is Chainguard's build, pinned.
+        image: cgr.dev/chainguard/minio@sha256:c993248207127cc1e7d551822093bfc1c23b11b23fa27dea9b97544de95571b7
         command: server /data --console-address ":9001"
         env:
           MINIO_ROOT_USER: minioadmin
           MINIO_ROOT_PASSWORD: minioadmin
         ports:
           - 9000:9000
-        options: >-
-          --health-cmd "mc ready local"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
       redis:
         image: redis:7-alpine
         ports:
@@ -72,6 +68,10 @@ jobs:
 
       - name: Typecheck
         run: pnpm typecheck
+
+      # The image has no client to run a container health check with.
+      - name: Wait for object storage
+        run: curl --retry 30 --retry-delay 1 --retry-all-errors -fsS http://localhost:9000/minio/health/live
 
       - name: Test
         env:

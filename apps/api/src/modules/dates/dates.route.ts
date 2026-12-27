@@ -2,13 +2,32 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import type { FastifyPreHandler } from '../../common/auth/authorize.js';
+import { actorFrom } from '../../common/auth/document-access.js';
 import { AppError } from '../../common/errors.js';
 import type { DbPool } from '../../infrastructure/db/db-pool.js';
 import { DatesService } from './dates.service.js';
 
 const datesQuerySchema = z.object({
-  from: z.string().datetime().optional().or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()),
-  to: z.string().datetime().optional().or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()),
+  from: z
+    .string()
+    .datetime()
+    .optional()
+    .or(
+      z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .optional(),
+    ),
+  to: z
+    .string()
+    .datetime()
+    .optional()
+    .or(
+      z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .optional(),
+    ),
   department_id: z.string().uuid().optional(),
   course: z.string().trim().max(200).optional(),
   semester: z.coerce.number().int().positive().optional(),
@@ -23,7 +42,10 @@ export interface DatesModuleOptions {
   };
 }
 
-export async function registerDatesRoutes(app: FastifyInstance, options: DatesModuleOptions): Promise<void> {
+export async function registerDatesRoutes(
+  app: FastifyInstance,
+  options: DatesModuleOptions,
+): Promise<void> {
   const service = new DatesService(options.pool);
 
   app.get(
@@ -35,14 +57,16 @@ export async function registerDatesRoutes(app: FastifyInstance, options: DatesMo
     async (request, reply) => {
       const parsed = datesQuerySchema.safeParse(request.query);
       if (!parsed.success) {
-        throw new AppError('VALIDATION_ERROR', 'One or more fields are invalid.', 422, parsed.error.flatten().fieldErrors);
+        throw new AppError(
+          'VALIDATION_ERROR',
+          'One or more fields are invalid.',
+          422,
+          parsed.error.flatten().fieldErrors,
+        );
       }
-      const actor = request as { institution?: { id: string } };
-      const institutionId = actor.institution?.id;
-      if (!institutionId) {
-        throw new AppError('VALIDATION_ERROR', 'Missing institution context.', 400, {});
-      }
-      const { data, total } = await service.list(institutionId, {
+      const viewer = actorFrom(request);
+      const { data, total } = await service.list(viewer.institutionId, {
+        viewer,
         from: parsed.data.from,
         to: parsed.data.to,
         department_id: parsed.data.department_id,
@@ -51,7 +75,9 @@ export async function registerDatesRoutes(app: FastifyInstance, options: DatesMo
         page: parsed.data.page,
         limit: parsed.data.limit,
       });
-      return reply.status(200).send({ data, meta: { page: parsed.data.page, limit: parsed.data.limit, total } });
+      return reply
+        .status(200)
+        .send({ data, meta: { page: parsed.data.page, limit: parsed.data.limit, total } });
     },
   );
 }

@@ -11,6 +11,7 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 import type {
   ObjectStorage,
+  PresignGetOptions,
   PutObjectInput,
   StorageObject,
   StoredObject,
@@ -135,11 +136,22 @@ export function createS3ObjectStorage(config: S3ObjectStorageConfig): ObjectStor
       }
     },
 
-    async presignGet(key: string, expiresInSeconds = DEFAULT_PRESIGN_TTL_SECONDS): Promise<string> {
+    async presignGet(
+      key: string,
+      expiresInSeconds = DEFAULT_PRESIGN_TTL_SECONDS,
+      options?: PresignGetOptions,
+    ): Promise<string> {
       try {
         return await getSignedUrl(
           client,
-          new GetObjectCommand({ Bucket: config.bucket, Key: key }),
+          new GetObjectCommand({
+            Bucket: config.bucket,
+            Key: key,
+            ...(options && {
+              ResponseContentType: options.contentType,
+              ResponseContentDisposition: `${options.download ? 'attachment' : 'inline'}; filename="${options.fileName}"`,
+            }),
+          }),
           { expiresIn: expiresInSeconds },
         );
       } catch (error) {
