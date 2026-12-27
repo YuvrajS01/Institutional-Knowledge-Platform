@@ -1,3 +1,5 @@
+import type { DocumentStatus } from '@ikp/shared';
+
 import type { DbPool } from '../../infrastructure/db/db-pool.js';
 import { TenantRepository } from '../../infrastructure/db/tenant-repository.js';
 
@@ -13,8 +15,10 @@ export interface BookmarkWithDocument extends BookmarkRow {
   document_title: string;
   document_slug: string;
   document_type: string;
-  document_status: string;
+  document_status: DocumentStatus;
   published_at: Date | null;
+  created_by: string;
+  audience: unknown;
 }
 
 export class BookmarksRepository extends TenantRepository {
@@ -55,9 +59,11 @@ export class BookmarksRepository extends TenantRepository {
     const tenantId = this.tenantId(institutionId);
     const result = await this.pool.query(
       `SELECT b.id, b.user_id, b.document_id, b.institution_id, b.created_at,
-              d.title AS document_title, d.slug AS document_slug, d.document_type, d.status AS document_status, d.published_at
+              d.title AS document_title, d.slug AS document_slug, d.document_type, d.status AS document_status, d.published_at,
+              d.created_by, m.audience
        FROM bookmarks b
        JOIN documents d ON d.id = b.document_id
+       LEFT JOIN document_metadata m ON m.document_id = d.id
        WHERE b.user_id = $1 AND b.institution_id = $2
        ORDER BY b.created_at DESC`,
       [userId, tenantId],

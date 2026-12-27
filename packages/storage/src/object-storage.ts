@@ -36,6 +36,15 @@ export class StorageError extends Error {
   }
 }
 
+export interface PresignGetOptions {
+  /** Name the browser saves the file under. Must be plain ASCII, such as a slug. */
+  fileName: string;
+  /** Sent instead of the stored type, which the uploader controlled. */
+  contentType: string;
+  /** Save the file rather than show it. */
+  download: boolean;
+}
+
 export interface ObjectStorage {
   put(input: PutObjectInput): Promise<StorageObject>;
   /** Returns null when the key does not exist. */
@@ -44,5 +53,5 @@ export interface ObjectStorage {
   head(key: string): Promise<StorageObject | null>;
   delete(key: string): Promise<void>;
   presignPut(key: string, contentType: string, expiresInSeconds?: number): Promise<string>;
-  presignGet(key: string, expiresInSeconds?: number): Promise<string>;
+  presignGet(key: string, expiresInSeconds?: number, options?: PresignGetOptions): Promise<string>;
 }

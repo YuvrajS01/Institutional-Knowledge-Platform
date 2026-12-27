@@ -1,3 +1,4 @@
+import { SYSTEM_VIEWER, type DocumentAudience } from '../../common/auth/document-access.js';
 import type { DbPool } from '../../infrastructure/db/db-pool.js';
 import { DatesService } from '../dates/dates.service.js';
 import { NotificationsService } from './notifications.service.js';
@@ -57,6 +58,7 @@ export class DeadlineReminders {
       from: now.toISOString(),
       to: to.toISOString(),
       limit: 100,
+      viewer: SYSTEM_VIEWER,
     });
 
     let notified = 0;
@@ -79,12 +81,7 @@ export class DeadlineReminders {
         institutionId,
         documentId: entry.source_document_id,
         departmentId,
-        audience: audience as {
-          roles?: string[];
-          courses?: string[];
-          semesters?: number[];
-          departments?: string[];
-        } | null,
+        audience: audience as DocumentAudience | null,
       });
 
       for (const member of recipients) {

@@ -1,6 +1,7 @@
 import { createEmbeddingProvider, type EmbeddingProvider } from '@ikp/processing';
 import type { DocumentStatus, DocumentType } from '@ikp/shared';
 
+import type { Viewer } from '../../common/auth/document-access.js';
 import type { DbPool } from '../../infrastructure/db/db-pool.js';
 import { DocumentsRepository } from '../documents/documents.repository.js';
 import { VectorSearchRepository } from './vector-search.repository.js';
@@ -17,6 +18,8 @@ export interface HybridSearchOptions {
   tag?: string;
   publishedFrom?: Date;
   publishedTo?: Date;
+  /** Who is asking. Without it, documents with a restricted audience are left out. */
+  viewer?: Viewer;
   lexicalWeight?: number;
   semanticWeight?: number;
 }
@@ -116,6 +119,7 @@ export class HybridSearchService {
         tag: options.tag,
         published_from: options.publishedFrom,
         published_to: options.publishedTo,
+        viewer: options.viewer,
       }),
       this.vectorRepository.searchByEmbedding(institutionId, queryEmbedding, {
         limit: 20,
@@ -129,6 +133,7 @@ export class HybridSearchService {
         tag: options.tag,
         publishedFrom: options.publishedFrom,
         publishedTo: options.publishedTo,
+        viewer: options.viewer,
       }),
     ]);
 

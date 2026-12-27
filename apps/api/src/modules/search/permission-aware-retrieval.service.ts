@@ -1,3 +1,4 @@
+import type { DocumentViewer } from '../../common/auth/document-access.js';
 import type { DbPool } from '../../infrastructure/db/db-pool.js';
 import { HybridSearchService, type HybridSearchResult } from './hybrid-search.service.js';
 
@@ -7,15 +8,14 @@ import { HybridSearchService, type HybridSearchResult } from './hybrid-search.se
  * Wraps `HybridSearchService` with an authorization boundary that ensures:
  * 1. Tenant isolation — every query is scoped to `institutionId` via `documents.institution_id`
  * 2. RBAC — `STUDENT`/`FACULTY` only see `PUBLISHED` (via `HybridSearchService`'s `visibleStatusesForRole`)
- * 3. No post-generation filtering — filtering happens *before* the LLM sees any content (AI_LLM_ARCHITECTURE §28)
+ * 3. Audience — restricted documents are only retrieved for members they are addressed to
+ * 4. No post-generation filtering — filtering happens *before* the LLM sees any content (AI_LLM_ARCHITECTURE §28)
  *
  * This service is the only entry point for RAG retrieval (`P8-005`/`P8-006` context builder and answer service will call it).
  * Direct calls to `HybridSearchService` or `VectorSearchRepository` from RAG are prohibited.
  */
-export interface RetrievalActor {
+export interface RetrievalActor extends DocumentViewer {
   institutionId: string;
-  userId: string;
-  role: string;
 }
 
 export interface RetrievalOptions {
@@ -65,12 +65,16 @@ export class PermissionAwareRetrievalService {
       limit: options.limit ?? 5,
       offset: 0,
       statuses,
+      viewer: actor,
       departmentId: options.departmentId,
-      documentType: options.documentType as unknown as import('@ikp/shared').DocumentType | undefined,
+      documentType: options.documentType as unknown as
+        import('@ikp/shared').DocumentType | undefined,
     });
   }
 
-  private visibleStatusesForRole(role: string): ('PUBLISHED' | 'DRAFT' | 'IN_REVIEW' | 'APPROVED' | 'SUPERSEDED' | 'ARCHIVED')[] | undefined {
+  private visibleStatusesForRole(
+    role: string,
+  ): ('PUBLISHED' | 'DRAFT' | 'IN_REVIEW' | 'APPROVED' | 'SUPERSEDED' | 'ARCHIVED')[] | undefined {
     if (role === 'STUDENT' || role === 'FACULTY') {
       return ['PUBLISHED'];
     }

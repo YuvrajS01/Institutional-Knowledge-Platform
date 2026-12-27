@@ -1,14 +1,25 @@
-import type { Capability, DocumentType } from '@ikp/shared';
+import { ROLES, type Capability, type DocumentType } from '@ikp/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import type { FastifyPreHandler } from '../../common/auth/authorize.js';
+import { actorFrom } from '../../common/auth/document-access.js';
 import { AppError } from '../../common/errors.js';
 import type { DbPool } from '../../infrastructure/db/db-pool.js';
 import type { ObjectStorage } from '../../infrastructure/storage/object-storage.js';
 import type { JobQueue } from '@ikp/queue';
 import type { AuditLogService } from '../audit/audit-log.service.js';
 import { DocumentsService } from './documents.service.js';
+
+const tagsSchema = z.array(z.string().trim().min(1).max(100)).max(50);
+
+/** Strict, so a mistyped restriction is refused instead of leaving a document open to all. */
+const audienceSchema = z.strictObject({
+  roles: z.array(z.enum(ROLES)).max(20).optional(),
+  courses: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
+  semesters: z.array(z.number().int().positive()).max(50).optional(),
+  departments: z.array(z.string().uuid()).max(50).optional(),
+});
 
 const createSchema = z.object({
   title: z.string().trim().min(1).max(500),
@@ -20,13 +31,8 @@ const createSchema = z.object({
   academic_year: z.string().trim().max(50).nullable().optional(),
   course: z.string().trim().max(200).nullable().optional(),
   semester: z.coerce.number().int().positive().nullable().optional(),
-  audience: z
-    .object({
-      roles: z.array(z.string()).max(20).optional(),
-      courses: z.array(z.string()).max(50).optional(),
-      semesters: z.array(z.number().int()).max(50).optional(),
-    })
-    .optional(),
+  audience: audienceSchema.optional(),
+  tags: tagsSchema.optional(),
 });
 
 const documentParamsSchema = z.object({
@@ -56,21 +62,14 @@ const listQuerySchema = z.object({
 const updateSchema = z
   .object({
     title: z.string().trim().min(1).max(500).optional(),
-    tags: z.array(z.string().trim().min(1).max(100)).max(50).optional(),
+    tags: tagsSchema.optional(),
     document_type: z
       .enum(['NOTICE', 'CIRCULAR', 'POLICY', 'FORM', 'SCHEDULE', 'REPORT', 'OTHER'])
       .optional(),
     academic_year: z.string().trim().max(50).nullable().optional(),
     course: z.string().trim().max(200).nullable().optional(),
     semester: z.coerce.number().int().positive().nullable().optional(),
-    audience: z
-      .object({
-        roles: z.array(z.string()).max(20).optional(),
-        courses: z.array(z.string()).max(50).optional(),
-        semesters: z.array(z.number().int()).max(50).optional(),
-      })
-      .nullable()
-      .optional(),
+    audience: audienceSchema.nullable().optional(),
   })
   .refine((value) => Object.values(value).some((field) => field !== undefined), {
     message: 'At least one field must be provided.',
@@ -87,14 +86,6 @@ export interface DocumentsModuleOptions {
   authorization: {
     guard: (capability: Capability) => FastifyPreHandler[];
     requireMember: FastifyPreHandler[];
-  };
-}
-
-function actorFor(request: { institution?: { id: string; role: string }; user?: { id: string } }) {
-  return {
-    institutionId: request.institution!.id,
-    userId: request.user!.id,
-    role: request.institution!.role,
   };
 }
 
@@ -120,7 +111,7 @@ export async function registerDocumentsRoutes(
           parsed.error.flatten().fieldErrors,
         );
       }
-      const data = await service.createUpload(actorFor(request), {
+      const data = await service.createUpload(actorFrom(request), {
         title: parsed.data.title,
         document_type: parsed.data.document_type as DocumentType,
         department_id: parsed.data.department_id,
@@ -129,6 +120,7 @@ export async function registerDocumentsRoutes(
         course: parsed.data.course ?? null,
         semester: parsed.data.semester ?? null,
         audience: parsed.data.audience ?? null,
+        tags: parsed.data.tags,
       });
       return reply.status(201).send({ data });
     },
@@ -145,7 +137,7 @@ export async function registerDocumentsRoutes(
       if (!parsed.success) {
         throw new AppError('VALIDATION_ERROR', 'One or more fields are invalid.', 422, {});
       }
-      const data = await service.confirmUpload(actorFor(request), parsed.data.document_id);
+      const data = await service.confirmUpload(actorFrom(request), parsed.data.document_id);
       return reply.status(200).send({ data });
     },
   );
@@ -166,7 +158,7 @@ export async function registerDocumentsRoutes(
           parsed.error.flatten().fieldErrors,
         );
       }
-      const { data, total } = await service.list(actorFor(request), {
+      const { data, total } = await service.list(actorFrom(request), {
         search: parsed.data.search,
         department_id: parsed.data.department_id,
         document_type: parsed.data.document_type as DocumentType | undefined,
@@ -205,7 +197,7 @@ export async function registerDocumentsRoutes(
           parsed.error.flatten().fieldErrors,
         );
       }
-      const { data, total } = await service.reviewQueue(actorFor(request), {
+      const { data, total } = await service.reviewQueue(actorFrom(request), {
         search: parsed.data.search,
         department_id: parsed.data.department_id,
         document_type: parsed.data.document_type as DocumentType | undefined,
@@ -237,7 +229,7 @@ export async function registerDocumentsRoutes(
       if (!parsed.success) {
         throw new AppError('VALIDATION_ERROR', 'One or more fields are invalid.', 422, {});
       }
-      const data = await service.get(actorFor(request), parsed.data.document_id);
+      const data = await service.get(actorFrom(request), parsed.data.document_id);
       if (!data) {
         throw AppError.notFound('Document not found.');
       }
@@ -265,7 +257,7 @@ export async function registerDocumentsRoutes(
           parsed.error.flatten().fieldErrors,
         );
       }
-      const data = await service.updateMetadata(actorFor(request), params.data.document_id, {
+      const data = await service.updateMetadata(actorFrom(request), params.data.document_id, {
         title: parsed.data.title,
         tags: parsed.data.tags,
         document_type: parsed.data.document_type as DocumentType | undefined,
@@ -294,7 +286,7 @@ export async function registerDocumentsRoutes(
         throw new AppError('VALIDATION_ERROR', 'One or more fields are invalid.', 422, {});
       }
       const data = await service.transition(
-        actorFor(request),
+        actorFrom(request),
         parsed.data.document_id,
         'IN_REVIEW',
       );
@@ -316,7 +308,11 @@ export async function registerDocumentsRoutes(
       if (!parsed.success) {
         throw new AppError('VALIDATION_ERROR', 'One or more fields are invalid.', 422, {});
       }
-      const data = await service.transition(actorFor(request), parsed.data.document_id, 'APPROVED');
+      const data = await service.transition(
+        actorFrom(request),
+        parsed.data.document_id,
+        'APPROVED',
+      );
       if (!data) {
         throw AppError.notFound('Document not found.');
       }
@@ -335,7 +331,7 @@ export async function registerDocumentsRoutes(
       if (!parsed.success) {
         throw new AppError('VALIDATION_ERROR', 'One or more fields are invalid.', 422, {});
       }
-      const data = await service.transition(actorFor(request), parsed.data.document_id, 'DRAFT');
+      const data = await service.transition(actorFrom(request), parsed.data.document_id, 'DRAFT');
       if (!data) {
         throw AppError.notFound('Document not found.');
       }
@@ -355,7 +351,7 @@ export async function registerDocumentsRoutes(
         throw new AppError('VALIDATION_ERROR', 'One or more fields are invalid.', 422, {});
       }
       const data = await service.transition(
-        actorFor(request),
+        actorFrom(request),
         parsed.data.document_id,
         'PUBLISHED',
       );
@@ -377,7 +373,11 @@ export async function registerDocumentsRoutes(
       if (!parsed.success) {
         throw new AppError('VALIDATION_ERROR', 'One or more fields are invalid.', 422, {});
       }
-      const data = await service.transition(actorFor(request), parsed.data.document_id, 'ARCHIVED');
+      const data = await service.transition(
+        actorFrom(request),
+        parsed.data.document_id,
+        'ARCHIVED',
+      );
       if (!data) {
         throw AppError.notFound('Document not found.');
       }
@@ -410,7 +410,7 @@ export async function registerDocumentsRoutes(
         );
       }
       const data = await service.supersede(
-        actorFor(request),
+        actorFrom(request),
         parsed.data.document_id,
         bodyParsed.data.superseded_by_document_id,
         bodyParsed.data.reason ?? null,
@@ -419,6 +419,30 @@ export async function registerDocumentsRoutes(
         throw AppError.notFound('Document not found.');
       }
       return reply.status(200).send({ data });
+    },
+  );
+
+  app.get(
+    '/documents/:document_id/file',
+    {
+      preHandler: options.authorization.requireMember,
+      config: { rateLimit: READ_RATE_LIMIT },
+    },
+    async (request, reply) => {
+      const params = documentParamsSchema.safeParse(request.params);
+      const query = z
+        .object({ download: z.enum(['true', 'false']).default('false') })
+        .safeParse(request.query);
+      if (!params.success || !query.success) {
+        throw new AppError('VALIDATION_ERROR', 'One or more fields are invalid.', 422, {});
+      }
+      const data = await service.fileLink(actorFrom(request), params.data.document_id, {
+        download: query.data.download === 'true',
+      });
+      if (!data) {
+        throw AppError.notFound('Document not found.');
+      }
+      return reply.header('cache-control', 'no-store').status(200).send({ data });
     },
   );
 
@@ -433,7 +457,7 @@ export async function registerDocumentsRoutes(
       if (!parsed.success) {
         throw new AppError('VALIDATION_ERROR', 'One or more fields are invalid.', 422, {});
       }
-      const data = await service.listVersions(actorFor(request), parsed.data.document_id);
+      const data = await service.listVersions(actorFrom(request), parsed.data.document_id);
       if (!data) {
         throw AppError.notFound('Document not found.');
       }
@@ -452,7 +476,7 @@ export async function registerDocumentsRoutes(
       if (!parsed.success) {
         throw new AppError('VALIDATION_ERROR', 'One or more fields are invalid.', 422, {});
       }
-      const data = await service.getProcessingStatus(actorFor(request), parsed.data.document_id);
+      const data = await service.getProcessingStatus(actorFrom(request), parsed.data.document_id);
       if (!data) {
         throw AppError.notFound('Document not found.');
       }
@@ -471,7 +495,7 @@ export async function registerDocumentsRoutes(
       if (!parsed.success) {
         throw new AppError('VALIDATION_ERROR', 'One or more fields are invalid.', 422, {});
       }
-      const data = await service.retryProcessing(actorFor(request), parsed.data.document_id);
+      const data = await service.retryProcessing(actorFrom(request), parsed.data.document_id);
       if (!data) {
         throw AppError.notFound('Document not found.');
       }

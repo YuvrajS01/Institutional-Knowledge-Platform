@@ -10,7 +10,13 @@ import { createAuthenticate } from './authenticate.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
-    institution?: { id: string; role: Role; departmentId: string | null };
+    institution?: {
+      id: string;
+      role: Role;
+      departmentId: string | null;
+      course: string | null;
+      semester: number | null;
+    };
   }
 }
 
@@ -69,6 +75,8 @@ export function createAuthorization(options: { jwtSecret: string; pool: DbPool }
       id: membership.institution_id,
       role,
       departmentId: membership.department_id,
+      course: membership.course,
+      semester: membership.semester,
     };
   };
 

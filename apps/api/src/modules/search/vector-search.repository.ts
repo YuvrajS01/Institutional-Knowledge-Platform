@@ -1,5 +1,6 @@
 import type { DocumentStatus, DocumentType } from '@ikp/shared';
 
+import { audienceCondition, type Viewer } from '../../common/auth/document-access.js';
 import type { DbPool } from '../../infrastructure/db/db-pool.js';
 import { TenantRepository } from '../../infrastructure/db/tenant-repository.js';
 
@@ -15,6 +16,8 @@ export interface VectorSearchOptions {
   tag?: string;
   publishedFrom?: Date;
   publishedTo?: Date;
+  /** Who is asking. Without it, documents with a restricted audience are left out. */
+  viewer?: Viewer;
 }
 
 export interface VectorSearchResult {
@@ -124,6 +127,13 @@ export class VectorSearchRepository extends TenantRepository {
       params.push(options.publishedTo);
       paramIndex++;
     }
+
+    where.push(
+      audienceCondition(options.viewer, (value) => {
+        params.push(value);
+        return `$${paramIndex++}`;
+      }),
+    );
 
     const limitIndex = paramIndex++;
     const offsetIndex = paramIndex++;

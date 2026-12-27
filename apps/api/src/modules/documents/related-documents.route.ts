@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import type { FastifyPreHandler } from '../../common/auth/authorize.js';
+import { actorFrom } from '../../common/auth/document-access.js';
 import { AppError } from '../../common/errors.js';
 import type { DbPool } from '../../infrastructure/db/db-pool.js';
 
@@ -34,19 +35,25 @@ export async function registerRelatedDocumentsRoutes(
     async (request, reply) => {
       const parsedParams = paramsSchema.safeParse(request.params);
       if (!parsedParams.success) {
-        throw new AppError('VALIDATION_ERROR', 'One or more fields are invalid.', 422, parsedParams.error.flatten().fieldErrors);
+        throw new AppError(
+          'VALIDATION_ERROR',
+          'One or more fields are invalid.',
+          422,
+          parsedParams.error.flatten().fieldErrors,
+        );
       }
       const parsedQuery = querySchema.safeParse(request.query);
       if (!parsedQuery.success) {
-        throw new AppError('VALIDATION_ERROR', 'One or more fields are invalid.', 422, parsedQuery.error.flatten().fieldErrors);
+        throw new AppError(
+          'VALIDATION_ERROR',
+          'One or more fields are invalid.',
+          422,
+          parsedQuery.error.flatten().fieldErrors,
+        );
       }
-      const actor = request as unknown as { institution?: { id: string; role: string } };
-      if (!actor.institution?.id) {
-        throw new AppError('VALIDATION_ERROR', 'Institution context is required.', 400);
-      }
-      const data = await service.list(actor.institution.id, parsedParams.data.document_id, {
+      const viewer = actorFrom(request);
+      const data = await service.list(viewer.institutionId, parsedParams.data.document_id, viewer, {
         limit: parsedQuery.data.limit,
-        userRole: actor.institution.role,
       });
       return reply.status(200).send({ data });
     },

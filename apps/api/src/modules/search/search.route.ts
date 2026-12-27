@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import type { FastifyPreHandler } from '../../common/auth/authorize.js';
+import { actorFrom } from '../../common/auth/document-access.js';
 import { AppError } from '../../common/errors.js';
 import type { DbPool } from '../../infrastructure/db/db-pool.js';
 
@@ -75,7 +76,8 @@ export async function registerSearchRoutes(
         });
       }
 
-      const institution = (request as unknown as { institution?: { id: string; role: string } }).institution;
+      const institution = (request as unknown as { institution?: { id: string; role: string } })
+        .institution;
       const actorRole = institution?.role ?? 'STUDENT';
       const institutionId = institution?.id;
       if (!institutionId) {
@@ -92,13 +94,17 @@ export async function registerSearchRoutes(
         offset: (parsed.data.page - 1) * parsed.data.limit,
         statuses,
         departmentId: parsed.data.department_id,
-        documentType: parsed.data.document_type as unknown as import('@ikp/shared').DocumentType | undefined,
+        documentType: parsed.data.document_type as unknown as
+          import('@ikp/shared').DocumentType | undefined,
         academicYear: parsed.data.academic_year,
         course: parsed.data.course,
         semester: parsed.data.semester,
         tag: parsed.data.tag,
-        publishedFrom: parsed.data.published_from ? new Date(parsed.data.published_from) : undefined,
+        publishedFrom: parsed.data.published_from
+          ? new Date(parsed.data.published_from)
+          : undefined,
         publishedTo: parsed.data.published_to ? new Date(parsed.data.published_to) : undefined,
+        viewer: actorFrom(request),
       });
       const latencyMs = Date.now() - start;
 

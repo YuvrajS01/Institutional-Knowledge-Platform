@@ -1,4 +1,5 @@
 import type { DocumentStatus, DocumentType } from '@ikp/shared';
+import { audienceCondition, type Viewer } from '../../common/auth/document-access.js';
 import type { DbPool } from '../../infrastructure/db/db-pool.js';
 import { TenantRepository } from '../../infrastructure/db/tenant-repository.js';
 
@@ -49,6 +50,8 @@ export interface DocumentListFilter {
   tag?: string;
   published_from?: Date;
   published_to?: Date;
+  /** Who is asking. Without it, documents with a restricted audience are left out. */
+  viewer?: Viewer;
   sort?: 'recent' | 'oldest';
   limit: number;
   offset: number;
@@ -265,6 +268,7 @@ export class DocumentsRepository extends TenantRepository {
       tag: options.tag,
       published_from: options.published_from,
       published_to: options.published_to,
+      viewer: options.viewer,
     };
     const built = this.buildListQuery({ ...baseFilter, search: undefined } as DocumentListFilter);
     built.where.push(this.tenantCondition('d', 1));
@@ -409,6 +413,8 @@ export class DocumentsRepository extends TenantRepository {
     if (filter.published_to) {
       where.push(`d.published_at <= $${push(filter.published_to)}`);
     }
+
+    where.push(audienceCondition(filter.viewer, (value) => `$${push(value)}`));
 
     return { where, params, searchTsQueryIndex };
   }
