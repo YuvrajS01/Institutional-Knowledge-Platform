@@ -4,6 +4,13 @@
 >
 > **Source-of-truth rule:** Git, the actual codebase, tests, and merged task history are authoritative. This file is a concise current-state snapshot and must be corrected if it becomes stale.
 
+## Latest Handoff (2026-12-27)
+
+- Branch `feat/frontend-makeover`, built on `feat/frontend-redesign` (PR #85, open), which it is meant to replace.
+- `apps/web` rebuilt (ADR-008). `GET /search` results now also return `document_type` and `department_id`.
+- Checked with lint, typecheck, build, web unit tests and a browser run against a stub API. The database-backed suite and the real API were **not** run (no Docker on the machine).
+- Next: run the full suite with Docker, then the backend findings in `docs/BACKLOG.md`.
+
 ## Current Phase
 
 Phase 9 (Hardening) — **ALL DONE** (P9-001…008 through #84); Phase 8 — **ALL DONE** (P8-001…013); Phase 7 — **ALL DONE** (P7-001…006); Phase 6 — **ALL DONE** (P6-001…007); Phase 5 — **ALL DONE** (P5-001…014); Phase 4 — **ALL DONE** (P4-001…006); Phase 3 — **ALL DONE** (P3-001…010). **P0 remediation (2026-08-22)** — **ALL 5 DONE**: P0-C01 CORS allow-list (#80), P0-C02 helmet+web headers (#81), P0-C03 5434:5432 port (#82), P0-C04 mock vs real eval separation (#83), P0-C05 FINAL report regeneration (#84). Current `main` at `3552546`.

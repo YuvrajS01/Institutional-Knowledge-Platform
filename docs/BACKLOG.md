@@ -34,3 +34,18 @@ Ideas that are useful but intentionally deferred. Revisit after MVP validation; 
 
 - Backup/restore verification scripts (Phase 9).
 - Load-testing for search and async processing (Phase 9).
+
+## Findings from the frontend rebuild (2026-12-27)
+
+Found by reading the API while rebuilding the web app. Not fixed there. In priority order:
+
+1. **Original files cannot be opened.** `ObjectStorage.presignGet` exists but no route uses it, so neither readers nor approvers can see the uploaded file.
+2. **Audience is not enforced.** `document_metadata.audience` only affects notification relevance; list, detail, search, dates and AI retrieval ignore it. Fix before (1).
+3. **Draft details can leak.** `listVersions` does not check document status, and `supersede` accepts an unpublished replacement whose title is then shown to readers.
+4. **Notifications are never created.** Nothing calls the deadline-reminder service, and publishing notifies nobody.
+5. **Semantic search has no minimum similarity.** Unrelated queries still return results, so "found nothing" analytics stay almost empty.
+6. **Rate limits are keyed by IP.** Members behind one campus address share 10 sign-ins and 60 searches a minute.
+7. **Retry processing is likely a no-op.** It reuses the failed job's `jobId`, which BullMQ ignores while the failed job is retained.
+8. **`PATCH /documents/:id` ignores `document_type`** and cannot clear academic year, course or semester. `POST /documents` drops `tags`.
+9. **Reported missing searches are write-only.** `/search/unresolved` stores them; the admin analytics read a different table.
+10. **No API for users and roles**, a new file version, or actor names in the audit log.
