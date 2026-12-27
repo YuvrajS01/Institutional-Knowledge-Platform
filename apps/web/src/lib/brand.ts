@@ -1,5 +1,5 @@
 /**
- * The only place the product name appears in the web app. The commercial name is
- * deferred until MVP validation (see README), so renaming is a one-line change.
+ * The only place the product name appears in the web app. "Paripatra" (परिपत्र) is
+ * the Hindi word for an official circular.
  */
-export const PRODUCT_NAME = 'Institutional Knowledge Platform';
+export const PRODUCT_NAME = 'Paripatra';

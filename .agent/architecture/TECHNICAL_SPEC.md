@@ -1,4 +1,4 @@
-# Institutional Knowledge Platform — Technical Specification
+# Paripatra — Technical Specification
 
 **Document:** Technical Specification  
 **Version:** 1.0  

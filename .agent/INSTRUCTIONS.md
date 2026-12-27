@@ -1,6 +1,6 @@
 # INSTRUCTIONS.md — Autonomous Build Instructions
 
-**Project:** Institutional Knowledge Platform  
+**Project:** Paripatra  
 **Audience:** Autonomous coding / agentic software-engineering agent  
 **Mode:** Autonomous implementation with verification  
 **Primary objective:** Build the complete project described by the repository documentation, in dependency order, without requiring the user to micromanage individual implementation steps.

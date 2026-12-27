@@ -7,7 +7,7 @@
 ## Latest Handoff (2026-12-27)
 
 - PR #86 (frontend rebuild, document access) is merged at `3abb92d` and includes #85.
-- Branch `feat/trustworthy-answers`, from there: see its PR. In short:
+- PR #87 is merged at `f325a1f`. In short:
   - Search reads document text. Ask quotes documents unless a model is configured (ADR-009).
   - Scanned PDFs and `.docx` files are read. Failed files are marked and can be read again.
   - People page and `/admin/users`, `/account`, temporary passwords, notifications on publishing, hourly deadline reminders.
@@ -15,6 +15,7 @@
   - `infra/docker/Dockerfile`, a `migrate` service, and `create-institution` for the first admin.
 - Two migrations: `1787240000000` (chunk search vector; rewrites `document_chunks`) and `1787241000000`.
 - Access rule for new queries that return documents: `apps/api/src/common/auth/document-access.ts`.
+- The project and repository were renamed to Paripatra. `@ikp/*` and resource names are unchanged on purpose.
 - Next: `docs/BACKLOG.md`. Everything below this section predates PR #85.
 
 ## Current Phase
@@ -61,7 +62,7 @@ P0 remediation — 5 dedicated branches/PRs (all squash-merged):
 
 ## Important Decisions
 
-- **Working product title:** Institutional Knowledge Platform (brand deferred).
+- **Product name:** Paripatra, formerly Institutional Knowledge Platform (renamed 2026-12-27).
 - **Identifiers:** `@ikp/*` package scope stays brand-neutral.
 - **Stack:** pnpm 10, Fastify + Next.js 15.5, Vitest, ESLint flat, Prettier, node-pg-migrate, PostgreSQL/pgvector `pg17` `vector(1024)` (BGE-M3), Redis 7, MinIO, BullMQ, `@fastify/helmet` 13.1, `@fastify/cors` 10, `@fastify/rate-limit`.
 - **Migrations:** CJS `.js` under `infra/migrations/` (17? Actually 16, vector extension in `create-document-chunks`), ESLint CJS globals.
