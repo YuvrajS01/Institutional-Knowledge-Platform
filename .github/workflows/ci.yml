@@ -120,3 +120,42 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/institutional_knowledge
         run: pnpm db:migrate
+
+  images:
+    name: Production images
+    runs-on: ubuntu-latest
+    env:
+      POSTGRES_PASSWORD: ci-postgres-password
+      DATABASE_URL: postgresql://postgres:ci-postgres-password@postgres:5432/institutional_knowledge
+      REDIS_PASSWORD: ci-redis-password
+      REDIS_URL: redis://:ci-redis-password@redis:6379
+      JWT_SECRET: ci-only-secret-0123456789-0123456789-0123
+      S3_ACCESS_KEY: ci-access-key
+      S3_SECRET_KEY: ci-secret-key
+      S3_PUBLIC_ENDPOINT: http://localhost:9000
+      NEXT_PUBLIC_API_URL: http://localhost:4000
+      CORS_ORIGINS: http://localhost:3000
+      APP_URL: http://localhost:3000
+      COMPOSE_FILE: docker-compose.prod.yml
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: docker compose build
+
+      - name: Start everything
+        run: docker compose up -d --wait --wait-timeout 120 api worker web
+
+      - name: Set up an institution and sign in
+        run: |
+          password=$(docker compose exec -T api node dist/cli/create-institution.js \
+            --name "CI College" --admin-name "CI Admin" --admin-email admin@ci.example \
+            | grep -oE '[^ ]+$' | tail -1)
+          curl -fsS http://localhost:4000/api/v1/auth/login -H 'content-type: application/json' \
+            -d "{\"email\":\"admin@ci.example\",\"password\":\"$password\"}" | grep -q access_token
+          curl -fsS http://localhost:4000/ready
+          curl -fsS -o /dev/null http://localhost:3000/login
+
+      - name: Show logs
+        if: failure()
+        run: docker compose logs --tail 80

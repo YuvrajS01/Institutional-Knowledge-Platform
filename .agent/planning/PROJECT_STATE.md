@@ -6,12 +6,16 @@
 
 ## Latest Handoff (2026-12-27)
 
-- Branch `feat/frontend-makeover`, built on `feat/frontend-redesign` (PR #85, open), which it is meant to replace.
-- `apps/web` rebuilt (ADR-008). `GET /search` results now also return `document_type` and `department_id`.
-- Audience restrictions are enforced on every read path by `apps/api/src/common/auth/document-access.ts`. New queries that return documents must use it.
-- `GET /documents/:id/file` gives readers and approvers the original upload.
-- Checked with the full suite on Postgres, Redis and MinIO, and in a browser against the real API and worker.
-- Next: `docs/BACKLOG.md`, starting with Ask.
+- PR #86 (frontend rebuild, document access) is merged at `3abb92d` and includes #85.
+- Branch `feat/trustworthy-answers`, from there: see its PR. In short:
+  - Search reads document text. Ask quotes documents unless a model is configured (ADR-009).
+  - Scanned PDFs and `.docx` files are read. Failed files are marked and can be read again.
+  - People page and `/admin/users`, `/account`, temporary passwords, notifications on publishing, hourly deadline reminders.
+  - Rate limits per person. `X-Forwarded-For` is ignored unless `TRUST_PROXY` is set.
+  - `infra/docker/Dockerfile`, a `migrate` service, and `create-institution` for the first admin.
+- Two migrations: `1787240000000` (chunk search vector; rewrites `document_chunks`) and `1787241000000`.
+- Access rule for new queries that return documents: `apps/api/src/common/auth/document-access.ts`.
+- Next: `docs/BACKLOG.md`. Everything below this section predates PR #85.
 
 ## Current Phase
 

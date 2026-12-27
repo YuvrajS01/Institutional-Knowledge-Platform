@@ -8,6 +8,7 @@ This directory contains retrieval and RAG evaluation for the search-first platfo
   - `MockEmbeddingProvider` (`@ikp/processing`) — deterministic SHA-256 hash, 1024 dims, L2 normalized.
   - `MockLLMProvider` — canned grounded answers for `examination|hostel|cse|…` and canonical unsupported sentence otherwise.
   - `MockRerankerProvider` — token-overlap heuristic.
+- `rag-evaluation.test.ts` retrieves without vectors, as the app does by default (ADR-009), and scores two kinds of answer: the mock's, and quotes from the document.
 - Purpose: regression gate for ranking, permission-aware retrieval, citation validation, unsupported handling.
 - Thresholds are **mock-only** (see files: `Recall@5 ≥0.4`, `MRR ≥0.3`, `RAG overall ≥0.6`). These do **not** claim production-grade quality.
 

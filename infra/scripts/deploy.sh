@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Production deployment automation (P9-007) — builds, migrates, verifies, and starts.
 # Usage: ./infra/scripts/deploy.sh [environment]
-# Requires: docker, docker compose, pnpm, env vars (see .env.example)
+# Requires: docker, docker compose, env vars (see .env.example)
 set -euo pipefail
 
 ENVIRONMENT="${1:-production}"
@@ -20,7 +20,8 @@ set -a
 source .env
 set +a
 
-for var in DATABASE_URL JWT_SECRET S3_ACCESS_KEY S3_SECRET_KEY; do
+for var in DATABASE_URL REDIS_PASSWORD JWT_SECRET S3_ACCESS_KEY S3_SECRET_KEY S3_PUBLIC_ENDPOINT \
+  NEXT_PUBLIC_API_URL CORS_ORIGINS APP_URL; do
   if [ -z "${!var:-}" ]; then
     echo "ERROR: $var is required in .env" >&2
     exit 1
@@ -37,16 +38,12 @@ docker compose -f "$COMPOSE_FILE" build
 
 # 3. Start infra
 echo "==> Starting infrastructure (postgres, redis, minio)..."
-docker compose -f "$COMPOSE_FILE" up -d postgres redis minio
-echo "==> Waiting for infra health..."
-for i in {1..30}; do
-  if docker compose -f "$COMPOSE_FILE" ps | grep -q "healthy"; then break; fi
-  sleep 2
-done
+docker compose -f "$COMPOSE_FILE" up -d --wait postgres redis
+docker compose -f "$COMPOSE_FILE" up -d minio minio-init
 
-# 4. Migrate
+# 4. Migrate (from inside the network: the database is not published on this machine)
 echo "==> Running migrations..."
-pnpm db:migrate
+docker compose -f "$COMPOSE_FILE" run --rm migrate
 
 # 5. Start app
 echo "==> Starting api, worker, web..."

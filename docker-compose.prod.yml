@@ -1,3 +1,23 @@
+# Settings shared by the API and the worker. Both must use the same embedding model.
+x-server-env: &server-env
+  NODE_ENV: production
+  DATABASE_URL: ${DATABASE_URL:?DATABASE_URL required}
+  REDIS_URL: ${REDIS_URL:?REDIS_URL required}
+  S3_ENDPOINT: ${S3_ENDPOINT:-http://minio:9000}
+  S3_REGION: ${S3_REGION:-us-east-1}
+  S3_BUCKET: ${S3_BUCKET:-institutional-documents}
+  S3_ACCESS_KEY: ${S3_ACCESS_KEY:?S3_ACCESS_KEY required}
+  S3_SECRET_KEY: ${S3_SECRET_KEY:?S3_SECRET_KEY required}
+  EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-none}
+  EMBEDDING_MODEL: ${EMBEDDING_MODEL:-bge-m3}
+  EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-http://localhost:11434}
+  LLM_PROVIDER: ${LLM_PROVIDER:-none}
+  LLM_MODEL: ${LLM_MODEL:-qwen2:7b}
+  LLM_BASE_URL: ${LLM_BASE_URL:-http://localhost:11434}
+  CLOUD_LLM_PROVIDER: ${CLOUD_LLM_PROVIDER:-}
+  CLOUD_LLM_MODEL: ${CLOUD_LLM_MODEL:-}
+  CLOUD_API_KEY: ${CLOUD_API_KEY:-}
+
 services:
   postgres:
     image: pgvector/pgvector:pg17
@@ -8,7 +28,11 @@ services:
     volumes:
       - postgres_prod_data:/var/lib/postgresql/data
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-institutional_knowledge}']
+      test:
+        [
+          'CMD-SHELL',
+          'pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-institutional_knowledge}',
+        ]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -16,7 +40,9 @@ services:
 
   redis:
     image: redis:7-alpine
-    command: redis-server --requirepass ${REDIS_PASSWORD:-}
+    command: ['redis-server', '--requirepass', '${REDIS_PASSWORD:?REDIS_PASSWORD required}']
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
     volumes:
       - redis_prod_data:/data
     healthcheck:
@@ -35,6 +61,8 @@ services:
     environment:
       MINIO_ROOT_USER: ${S3_ACCESS_KEY:?S3_ACCESS_KEY required}
       MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:?S3_SECRET_KEY required}
+    ports:
+      - '${S3_PORT:-9000}:9000'
     volumes:
       - minio_prod_data:/data
     restart: unless-stopped
@@ -50,22 +78,37 @@ services:
     command: ['mb', '--ignore-existing', 'local/${S3_BUCKET:-institutional-documents}']
     restart: on-failure:20
 
+  # Updates the database, then exits. The API and the worker wait for it.
+  migrate:
+    image: ikp-api
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile
+      target: api
+    command:
+      ['node', 'node_modules/node-pg-migrate/bin/node-pg-migrate.js', 'up', '-m', '/migrations']
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL required}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   api:
     build:
       context: .
-      dockerfile: infra/docker/api.Dockerfile
+      dockerfile: infra/docker/Dockerfile
+      target: api
+    image: ikp-api
     environment:
-      NODE_ENV: production
-      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL required}
-      REDIS_URL: ${REDIS_URL:?REDIS_URL required}
+      <<: *server-env
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET required}
-      S3_ENDPOINT: ${S3_ENDPOINT:?S3_ENDPOINT required}
-      S3_REGION: ${S3_REGION:-us-east-1}
-      S3_BUCKET: ${S3_BUCKET:-institutional-documents}
-      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?S3_ACCESS_KEY required}
-      S3_SECRET_KEY: ${S3_SECRET_KEY:?S3_SECRET_KEY required}
-      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
-      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-mock}
+      # Where browsers open the site and reach storage. Uploads and downloads go there directly.
+      CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS required}
+      APP_URL: ${APP_URL:?APP_URL required}
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:?S3_PUBLIC_ENDPOINT required}
+      # How many reverse proxies are in front of the API.
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      SEARCH_MIN_SIMILARITY: ${SEARCH_MIN_SIMILARITY:-}
     ports:
       - '${API_PORT:-4000}:4000'
     depends_on:
@@ -73,10 +116,18 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      minio:
-        condition: service_started
+      minio-init:
+        condition: service_completed_successfully
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
-      test: ['CMD', 'wget', '--spider', '-q', 'http://localhost:4000/health']
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://localhost:4000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -85,31 +136,32 @@ services:
   worker:
     build:
       context: .
-      dockerfile: infra/docker/worker.Dockerfile
+      dockerfile: infra/docker/Dockerfile
+      target: worker
     environment:
-      NODE_ENV: production
-      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL required}
-      REDIS_URL: ${REDIS_URL:?REDIS_URL required}
-      S3_ENDPOINT: ${S3_ENDPOINT:?S3_ENDPOINT required}
-      S3_REGION: ${S3_REGION:-us-east-1}
-      S3_BUCKET: ${S3_BUCKET:-institutional-documents}
-      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?S3_ACCESS_KEY required}
-      S3_SECRET_KEY: ${S3_SECRET_KEY:?S3_SECRET_KEY required}
+      <<: *server-env
+      # Languages to look for in scans: eng and hin are in the image.
+      OCR_LANGUAGES: ${OCR_LANGUAGES:-eng+hin}
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
-      minio:
-        condition: service_started
+      minio-init:
+        condition: service_completed_successfully
+      migrate:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   web:
     build:
       context: .
-      dockerfile: infra/docker/web.Dockerfile
-    environment:
-      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000}
+      dockerfile: infra/docker/Dockerfile
+      target: web
+      # Compiled into the pages: rebuild after changing them.
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?NEXT_PUBLIC_API_URL required}
+        S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:?S3_PUBLIC_ENDPOINT required}
     ports:
       - '${WEB_PORT:-3000}:3000'
     depends_on:
