@@ -140,6 +140,8 @@ describe('GET /api/v1/search (P5-009)', () => {
     for (const r of body.data.results) {
       expect(r).toHaveProperty('document_id');
       expect(r).toHaveProperty('title');
+      expect(r).toHaveProperty('document_type');
+      expect(r).toHaveProperty('department_id');
       expect(r).toHaveProperty('score');
       expect(typeof r.score).toBe('number');
       expect(r).toHaveProperty('match_reasons');

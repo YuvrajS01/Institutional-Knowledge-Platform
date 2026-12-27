@@ -139,6 +139,8 @@ export async function registerSearchRoutes(
           results: results.map((r) => ({
             document_id: r.document_id,
             title: r.title,
+            document_type: r.document_type,
+            department_id: r.department_id,
             score: Number(r.hybrid_score.toFixed(4)),
             summary: null,
             match_reasons: r.match_reasons,

@@ -454,6 +454,8 @@ limit=
       {
         "document_id": "uuid",
         "title": "Examination Form Submission Notice",
+        "document_type": "NOTICE",
+        "department_id": "uuid",
         "score": 0.94,
         "summary": "Students must submit examination forms...",
         "match_reasons": [
