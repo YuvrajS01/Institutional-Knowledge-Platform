@@ -57,6 +57,17 @@ export class ProcessingRepository {
     );
   }
 
+  async markFailed(institutionId: string, versionId: string): Promise<void> {
+    await this.pool.query(
+      `UPDATE document_versions v
+       SET processing_status = 'FAILED'
+       FROM documents d
+       WHERE v.id = $2 AND d.id = v.document_id AND d.institution_id = $1
+         AND v.processing_status <> 'COMPLETED'`,
+      [institutionId, versionId],
+    );
+  }
+
   async updateProcessingResult(
     institutionId: string,
     versionId: string,

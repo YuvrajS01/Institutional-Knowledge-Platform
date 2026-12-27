@@ -1,3 +1,4 @@
+import { PDFDocument } from 'pdf-lib';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createChunker, createMockEmbeddingProvider } from '@ikp/processing';
@@ -49,6 +50,12 @@ function makeMockStorage(textBuffer: Buffer, mimeType = 'application/pdf') {
     head: vi.fn(async () => ({ sizeBytes: textBuffer.byteLength, contentType: mimeType })),
     delete: vi.fn(async () => undefined),
   } as unknown as ConstructorParameters<typeof ProcessingService>[1];
+}
+
+async function blankPdf(): Promise<Buffer> {
+  const document = await PDFDocument.create();
+  document.addPage([200, 200]);
+  return Buffer.from(await document.save());
 }
 
 describe('ProcessingService — chunk + embedding (P5-004)', () => {
@@ -112,11 +119,11 @@ describe('ProcessingService — chunk + embedding (P5-004)', () => {
 
   it('produces zero chunks and deletes stale chunks when text is empty', async () => {
     const pool = makeMockPool();
-    const storage = makeMockStorage(Buffer.from('%PDF'));
+    const storage = makeMockStorage(await blankPdf());
     const textExtractor = {
       extract: vi.fn(async () => ({ text: '   ', pages: [], pageCount: 1, method: 'native' as const })),
     };
-    const ocrProvider = { extract: vi.fn(), name: () => 'mock' };
+    const ocrProvider = { extract: vi.fn(async () => ({ text: '' })), name: () => 'mock' };
     const embeddingProvider = createMockEmbeddingProvider();
     const chunksRepository = {
       deleteByVersion: vi.fn(async () => undefined),

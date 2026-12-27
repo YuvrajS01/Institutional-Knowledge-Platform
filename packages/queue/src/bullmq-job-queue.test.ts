@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { BullMQJobQueue, createJobWorker } from './bullmq-job-queue.js';
+import { BullMQJobQueue, createJobWorker, isFinalAttempt } from './bullmq-job-queue.js';
 import type { JobData } from './job-queue.js';
 
 const REDIS_URL = process.env.REDIS_URL ?? 'redis://localhost:6379';
@@ -115,6 +115,42 @@ describe('BullMQ job queue (integration)', () => {
     await new Promise((resolve) => setTimeout(resolve, 500));
 
     expect(processed).toBe(1);
+
+    await worker.close();
+  });
+
+  it('runs a failed job again when it is enqueued again', async () => {
+    let attempts = 0;
+    const final: boolean[] = [];
+    const worker = createJobWorker(
+      { connectionUrl: REDIS_URL, prefix: PREFIX, name: 'document.embed' },
+      async () => {
+        attempts += 1;
+        if (attempts <= 2) throw new Error('still broken');
+      },
+    );
+    worker.on('failed', (job) => final.push(isFinalAttempt(job!)));
+    await worker.waitUntilReady();
+    const until = async (done: () => boolean) => {
+      const deadline = Date.now() + 10_000;
+      while (!done() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+    };
+
+    const input = {
+      name: 'document.embed',
+      jobId: 'failed-doc-v1',
+      institutionId: 'inst-failed',
+      documentId: 'doc-failed',
+      versionId: 'ver-failed',
+      attempts: 2,
+    };
+    await queue.enqueue(input);
+    await until(() => final.length === 2);
+    expect(final).toEqual([false, true]);
+
+    await queue.enqueue(input);
+    await until(() => attempts === 3);
+    expect(attempts).toBe(3);
 
     await worker.close();
   });

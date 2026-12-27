@@ -16,8 +16,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
+    "mammoth": "^1.13.1",
+    "pdfjs-dist": "^6.5.438",
     "tesseract.js": "^5",
-    "unpdf": "^1.8.1",
     "zod": "^3.23.0"
   },
   "devDependencies": {

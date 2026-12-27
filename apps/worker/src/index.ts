@@ -1,6 +1,6 @@
 import { loadEnvFile, parseEnv, workerEnvSchema } from '@ikp/config';
 import { createTextExtractor, createOcrProvider } from '@ikp/processing';
-import { createJobWorker } from '@ikp/queue';
+import { createJobWorker, isFinalAttempt } from '@ikp/queue';
 import { createS3ObjectStorage } from '@ikp/storage';
 import { Pool } from 'pg';
 import pino from 'pino';
@@ -44,6 +44,11 @@ async function main(): Promise<void> {
       { jobId: job?.id, documentId: job?.data.document_id, err: error.message },
       'document.process failed',
     );
+    if (job && isFinalAttempt(job)) {
+      processing.markFailed(job.data).catch((markError: unknown) => {
+        logger.error({ jobId: job.id, err: markError }, 'could not mark document as failed');
+      });
+    }
   });
 
   const server = createHealthServer({ logger });

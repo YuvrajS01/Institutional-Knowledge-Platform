@@ -129,7 +129,7 @@ describe('scanned PDF integration (P3-010)', () => {
     expect(data.extracted_text).toContain('18 August 2026');
   }, 60_000);
 
-  it('marks an image-only scanned PDF as requiring OCR (no rasterization yet)', async () => {
+  it('completes a blank PDF without inventing text', async () => {
     const pdfDoc = await PDFDocument.create();
     pdfDoc.addPage([400, 600]); // blank page, no text
     const pdf = Buffer.from(await pdfDoc.save());
@@ -150,8 +150,7 @@ describe('scanned PDF integration (P3-010)', () => {
     );
     const data = row.rows[0] as { ocr_status: string; processing_status: string };
     expect(data.processing_status).toBe('COMPLETED');
-    // Current pipeline marks scanned PDFs as REQUIRED (rasterization pending, see BACKLOG)
-    expect(data.ocr_status).toBe('REQUIRED');
+    expect(data.ocr_status).toBe('COMPLETED');
   }, 60_000);
 
   it('runs OCR on a raster image and extracts text', async () => {
@@ -184,7 +183,7 @@ describe('scanned PDF integration (P3-010)', () => {
     expect(data.page_count).toBe(1);
   }, 90_000);
 
-  it('handles a scanned PDF containing an image (image + PDF wrapper) as requiring OCR', async () => {
+  it('reads the text of a scanned PDF', async () => {
     const scannedPdf = await buildScannedPdfWithImage('SCANNED FORM DEADLINE');
     const seed = await seedVersion(scannedPdf, 'application/pdf');
 
@@ -198,12 +197,18 @@ describe('scanned PDF integration (P3-010)', () => {
     });
 
     const row = await pool.query(
-      'SELECT ocr_status, processing_status FROM document_versions WHERE id = $1',
+      'SELECT ocr_status, processing_status, extracted_text FROM document_versions WHERE id = $1',
       [seed.versionId],
     );
-    const data = row.rows[0] as { ocr_status: string; processing_status: string };
-    expect(data.processing_status).toBe('COMPLETED');
-    // Still marked REQUIRED until PDF rasterization is implemented
-    expect(['REQUIRED', 'COMPLETED']).toContain(data.ocr_status);
+    expect(row.rows[0]).toMatchObject({
+      processing_status: 'COMPLETED',
+      ocr_status: 'COMPLETED',
+      extracted_text: expect.stringMatching(/SCANNED FORM DEADLINE/i),
+    });
+    const chunks = await pool.query(
+      'SELECT page_number FROM document_chunks WHERE document_version_id = $1',
+      [seed.versionId],
+    );
+    expect(chunks.rows).toEqual([{ page_number: 1 }]);
   }, 90_000);
 });
