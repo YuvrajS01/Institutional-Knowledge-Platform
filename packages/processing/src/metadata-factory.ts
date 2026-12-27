@@ -1,6 +1,9 @@
 import type { MetadataExtractor } from './metadata.js';
 import { HeuristicMetadataExtractor } from './heuristic-metadata-extractor.js';
-import { LlmMetadataExtractor, type LlmMetadataExtractorOptions } from './llm-metadata-extractor.js';
+import {
+  LlmMetadataExtractor,
+  type LlmMetadataExtractorOptions,
+} from './llm-metadata-extractor.js';
 import { createLLMProvider } from './mock-llm-provider.js';
 
 /**
@@ -27,10 +30,7 @@ export function createMetadataExtractor(
   options?: LlmMetadataExtractorOptions & { provider?: string },
 ): MetadataExtractor {
   const raw =
-    options?.provider ??
-    process.env.METADATA_PROVIDER ??
-    process.env.LLM_PROVIDER ??
-    'heuristic';
+    options?.provider ?? process.env.METADATA_PROVIDER ?? process.env.LLM_PROVIDER ?? 'heuristic';
   const provider = String(raw).toLowerCase();
   const isLlm =
     provider === 'llm' ||
@@ -45,12 +45,12 @@ export function createMetadataExtractor(
     return new HeuristicMetadataExtractor();
   }
 
-  const llmProviderAlias = provider === 'llm' ? (process.env.LLM_PROVIDER ?? 'mock') : provider;
+  const llmProviderAlias = provider === 'llm' ? (process.env.LLM_PROVIDER ?? 'none') : provider;
   const llmProvider =
     options?.llmProvider ??
     createLLMProvider({
       // `createLLMProvider` understands `mock|local|ollama|openai|vllm|http`
-      provider: llmProviderAlias === 'llm' ? 'mock' : llmProviderAlias,
+      provider: llmProviderAlias === 'llm' ? 'none' : llmProviderAlias,
     });
 
   return new LlmMetadataExtractor({ ...options, llmProvider });

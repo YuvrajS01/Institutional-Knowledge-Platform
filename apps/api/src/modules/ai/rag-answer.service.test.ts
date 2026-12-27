@@ -39,7 +39,7 @@ describe('RagAnswerService (P8-006) — unit', () => {
     const mockContextBuilder = {
       build: vi.fn((query: string) => ({
         systemPrompt: 'system',
-        userPrompt: `Question: ${query} [1] Examination Form Notice`,
+        userPrompt: `Question: ${query} [1] Examination Form Notice: submit by 18 August 2026`,
         citations: [
           {
             document_id: DOC1_ID,

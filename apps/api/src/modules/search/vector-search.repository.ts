@@ -84,6 +84,8 @@ export class VectorSearchRepository extends TenantRepository {
     const where: string[] = [
       this.tenantCondition('d', 1),
       'c.embedding IS NOT NULL',
+      // Text from a replaced file must not be found or quoted.
+      '(d.current_version_id IS NULL OR v.id = d.current_version_id)',
       'd.status = ANY($3)',
     ];
 

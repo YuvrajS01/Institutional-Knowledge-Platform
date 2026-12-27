@@ -123,8 +123,11 @@ export class ProcessingService {
       });
       if (rawChunks.length > 0) {
         const chunkTexts = rawChunks.map((c) => c.content);
-        const embeddings = await this.embeddingProvider.embed(chunkTexts);
-        if (embeddings.length !== rawChunks.length) {
+        const embeddings =
+          this.embeddingProvider.enabled === false
+            ? null
+            : await this.embeddingProvider.embed(chunkTexts);
+        if (embeddings && embeddings.length !== rawChunks.length) {
           throw new Error(
             `Embedding provider returned ${embeddings.length} vectors for ${rawChunks.length} chunks`,
           );
@@ -134,7 +137,7 @@ export class ProcessingService {
           chunk_index: c.chunkIndex,
           content: c.content,
           token_count: c.tokenCount,
-          embedding: embeddings[i] ?? null,
+          embedding: embeddings?.[i] ?? null,
           metadata: {},
         }));
       }

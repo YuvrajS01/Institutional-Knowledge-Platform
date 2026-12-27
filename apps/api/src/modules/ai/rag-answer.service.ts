@@ -1,5 +1,5 @@
 import type { LLMProvider } from '@ikp/processing';
-import { createLLMProvider } from '@ikp/processing';
+import { createLLMProvider, isLLMConfigured } from '@ikp/processing';
 
 import type { DbPool } from '../../infrastructure/db/db-pool.js';
 import {
@@ -8,6 +8,7 @@ import {
   UNSUPPORTED_ANSWER,
   type Citation,
 } from './citation.js';
+import { findQuote, numbersAreSupported } from './quote-answer.js';
 import { ContextBuilderService } from './context-builder.service.js';
 import {
   PermissionAwareRetrievalService,
@@ -18,6 +19,8 @@ export interface RagAnswer {
   answer: string;
   grounded: boolean;
   confidence: 'high' | 'medium' | 'low';
+  /** Whether a model wrote the answer, or it is quoted word for word from the document. */
+  source: 'model' | 'quote';
   citations: Citation[];
 }
 
@@ -38,7 +41,7 @@ export interface RagAnswerOptions {
 export class RagAnswerService {
   private readonly retrieval: PermissionAwareRetrievalService;
   private readonly contextBuilder: ContextBuilderService;
-  private readonly llm: LLMProvider;
+  private readonly llm: LLMProvider | null;
 
   constructor(
     pool: DbPool,
@@ -50,7 +53,7 @@ export class RagAnswerService {
   ) {
     this.retrieval = options?.retrievalService ?? new PermissionAwareRetrievalService(pool);
     this.contextBuilder = options?.contextBuilder ?? new ContextBuilderService();
-    this.llm = options?.llmProvider ?? createLLMProvider();
+    this.llm = options?.llmProvider ?? (isLLMConfigured() ? createLLMProvider() : null);
   }
 
   async answer(
@@ -69,73 +72,44 @@ export class RagAnswerService {
       documentType: options.documentType,
     });
 
-    const built = this.contextBuilder.build(
-      q,
-      retrieved as unknown as Parameters<ContextBuilderService['build']>[1],
-      {
-        maxTokens: options.maxTokens,
-        maxChunks: options.maxChunks,
-      },
-    );
-
-    const llmResponse = await this.llm.generate({
-      prompt: built.userPrompt,
-      systemPrompt: built.systemPrompt,
-      temperature: 0.2,
-      maxTokens: 500,
+    const built = this.contextBuilder.build(q, retrieved, {
+      maxTokens: options.maxTokens,
+      maxChunks: options.maxChunks,
     });
 
-    const text = llmResponse.text.trim();
+    const unsupported: RagAnswer = {
+      answer: UNSUPPORTED_ANSWER,
+      grounded: false,
+      confidence: 'low',
+      source: 'quote',
+      citations: [],
+    };
+    if (built.citations.length === 0) return unsupported;
 
-    // P8-008: unsupported behavior — canonical sentence, grounded false, low confidence, empty citations
-    if (isUnsupportedAnswer(text) || built.citations.length === 0) {
-      // If LLM returned unsupported but we had no citations, ensure we return canonical empty
-      // If LLM returned unsupported with citations, still treat as unsupported (no leakage)
-      const isNoAnswer = isUnsupportedAnswer(text);
-      if (isNoAnswer || built.citations.length === 0) {
-        // When no citations, we must not claim grounded even if LLM hallucinated markers
-        if (built.citations.length === 0) {
-          return {
-            answer: UNSUPPORTED_ANSWER,
-            grounded: false,
-            confidence: 'low',
-            citations: [],
-          };
-        }
-        // Has citations but LLM says unsupported → respect LLM's unsupported
-        if (isNoAnswer) {
-          return {
-            answer: UNSUPPORTED_ANSWER,
-            grounded: false,
-            confidence: 'low',
-            citations: [],
-          };
-        }
-      }
-    }
-
-    const hasCitations = built.citations.length > 0;
-    const isNoAnswer = isUnsupportedAnswer(text);
-    const grounded = hasCitations && !isNoAnswer;
-    const confidence: RagAnswer['confidence'] = grounded ? 'high' : isNoAnswer ? 'low' : 'medium';
-
-    if (isNoAnswer) {
+    const text = await this.generate(built.systemPrompt, built.userPrompt);
+    if (text === null) {
+      const found = findQuote(q, retrieved);
+      const citation = found && built.citations[found.index];
+      if (!citation) return unsupported;
       return {
-        answer: UNSUPPORTED_ANSWER,
-        grounded: false,
-        confidence: 'low',
-        citations: [],
+        answer: found.quote,
+        grounded: true,
+        confidence: 'medium',
+        source: 'quote',
+        citations: [citation],
       };
+    }
+    // A date or amount that isn't in the documents was invented, whatever it cites.
+    if (isUnsupportedAnswer(text) || !numbersAreSupported(text, built.userPrompt)) {
+      return { ...unsupported, source: 'model' };
     }
 
     const citedIndices = extractCitedIndices(text, built.citations.length);
 
-    let finalCitations: Citation[];
-    if (citedIndices.length > 0) {
-      finalCitations = citedIndices.map((idx) => built.citations[idx - 1]!).filter(Boolean);
-    } else {
-      finalCitations = grounded ? [...built.citations] : [];
-    }
+    const finalCitations =
+      citedIndices.length > 0
+        ? citedIndices.map((idx) => built.citations[idx - 1]!).filter(Boolean)
+        : [...built.citations];
 
     // P8-007: ensure citation contract — enrich with legacy aliases for backward compat
     // and validate (throws if version_id missing, etc.)
@@ -154,20 +128,33 @@ export class RagAnswerService {
     for (const c of enriched) {
       if (!c.version_id || !c.document_id || !c.document_title) {
         // Treat malformed as unsupported to avoid leaking bad provenance
-        return {
-          answer: UNSUPPORTED_ANSWER,
-          grounded: false,
-          confidence: 'low',
-          citations: [],
-        };
+        return { ...unsupported, source: 'model' };
       }
     }
 
     return {
       answer: text,
-      grounded,
-      confidence,
+      grounded: true,
+      // Without a [n] marker we can't tell which document the model relied on.
+      confidence: citedIndices.length > 0 ? 'high' : 'low',
+      source: 'model',
       citations: enriched,
     };
+  }
+
+  /** Null when there is no model or it fails: the caller then quotes the document instead. */
+  private async generate(systemPrompt: string, prompt: string): Promise<string | null> {
+    if (!this.llm) return null;
+    try {
+      const response = await this.llm.generate({
+        prompt,
+        systemPrompt,
+        temperature: 0.2,
+        maxTokens: 500,
+      });
+      return response.text.trim() || null;
+    } catch {
+      return null;
+    }
   }
 }

@@ -23,6 +23,7 @@ interface SearchResult {
   department_id: string | null;
   match_reasons: string[];
   published_at: string | null;
+  snippet: string | null;
 }
 
 const MORE_FILTERS = ['department', 'since', 'year', 'course', 'semester', 'tag'] as const;
@@ -273,7 +274,9 @@ function SearchContent() {
                   date={result.published_at}
                   department={departmentName(result.department_id)}
                 >
-                  <p className="mt-1 text-sm">{matchReason(result.match_reasons)}</p>
+                  <p className="mt-1 max-w-prose text-sm">
+                    {result.snippet ?? matchReason(result.match_reasons)}
+                  </p>
                 </DocumentRow>
               ))}
             </DocumentList>

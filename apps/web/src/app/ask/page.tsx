@@ -17,6 +17,7 @@ interface Citation {
 interface Answer {
   answer: string;
   grounded: boolean;
+  source: 'model' | 'quote';
   confidence: 'high' | 'medium' | 'low';
   citations: Citation[];
 }
@@ -122,7 +123,9 @@ function AnswerView({ question, result }: { question: string; result: Answer }) 
       <h2 className="text-ink-soft">{question}</h2>
       {sourced ? (
         <>
-          <p className="mt-2 max-w-prose whitespace-pre-wrap text-xl">{result.answer}</p>
+          <p className="mt-2 max-w-prose whitespace-pre-wrap text-xl">
+            {result.source === 'quote' ? `“${result.answer}”` : result.answer}
+          </p>
           {result.confidence === 'low' && (
             <p className="mt-3 font-medium text-stamp">
               The match is weak. Read the source before relying on this.
@@ -145,7 +148,9 @@ function AnswerView({ question, result }: { question: string; result: Answer }) 
             ))}
           </ol>
           <p className="mt-3 text-sm text-ink-soft">
-            This answer was written by AI. The source documents are what count.
+            {result.source === 'quote'
+              ? 'This is the closest passage we found, quoted from the document. Open it for the full context.'
+              : 'This answer was written by AI. The source documents are what count.'}
           </p>
         </>
       ) : (

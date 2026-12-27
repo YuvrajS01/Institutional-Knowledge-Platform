@@ -42,6 +42,29 @@ export interface HybridSearchResult {
   semantic_score: number;
   hybrid_score: number;
   match_reasons: string[];
+  /** The passage that matched, for answering questions. Null when only the title matched. */
+  content: string | null;
+  /** A short extract of that passage, for showing under a result. */
+  snippet: string | null;
+}
+
+/**
+ * Vector search always returns its nearest passages, however far away they are.
+ * Below this similarity they are unrelated. The default suits BGE-M3; other models
+ * need their own value (SEARCH_MIN_SIMILARITY).
+ */
+const DEFAULT_MIN_SIMILARITY = 0.5;
+
+function minSimilarity(): number {
+  const configured = Number(process.env.SEARCH_MIN_SIMILARITY);
+  return process.env.SEARCH_MIN_SIMILARITY && Number.isFinite(configured)
+    ? configured
+    : DEFAULT_MIN_SIMILARITY;
+}
+
+function startOf(content: string): string {
+  const text = content.replace(/\s+/g, ' ').trim();
+  return text.length > 200 ? `${text.slice(0, 200).trimEnd()}…` : text;
 }
 
 /**
@@ -99,14 +122,10 @@ export class HybridSearchService {
     const semanticWeight = options.semanticWeight ?? 0.6;
 
     // Query embedding (single)
-    const embeddings = await this.embeddingProvider.embed([text]);
-    const queryEmbedding = embeddings[0];
-    if (!queryEmbedding || queryEmbedding.length === 0) {
-      throw new Error('Embedding provider returned empty vector');
-    }
+    const queryEmbedding = await this.embedQuery(text);
 
     // Run lexical and vector in parallel (separate candidate sets)
-    const [lexicalResults, vectorChunks] = await Promise.all([
+    const [lexicalResults, nearestChunks] = await Promise.all([
       this.documentsRepository.lexicalSearch(institutionId, text, {
         limit: 20,
         offset: 0,
@@ -121,21 +140,25 @@ export class HybridSearchService {
         published_to: options.publishedTo,
         viewer: options.viewer,
       }),
-      this.vectorRepository.searchByEmbedding(institutionId, queryEmbedding, {
-        limit: 20,
-        offset: 0,
-        statuses,
-        departmentId: options.departmentId,
-        documentType: options.documentType,
-        academicYear: options.academicYear,
-        course: options.course,
-        semester: options.semester,
-        tag: options.tag,
-        publishedFrom: options.publishedFrom,
-        publishedTo: options.publishedTo,
-        viewer: options.viewer,
-      }),
+      queryEmbedding &&
+        this.vectorRepository.searchByEmbedding(institutionId, queryEmbedding, {
+          limit: 20,
+          offset: 0,
+          statuses,
+          departmentId: options.departmentId,
+          documentType: options.documentType,
+          academicYear: options.academicYear,
+          course: options.course,
+          semester: options.semester,
+          tag: options.tag,
+          publishedFrom: options.publishedFrom,
+          publishedTo: options.publishedTo,
+          viewer: options.viewer,
+        }),
     ]);
+
+    const threshold = minSimilarity();
+    const vectorChunks = (nearestChunks ?? []).filter((chunk) => chunk.similarity >= threshold);
 
     // Aggregate vector chunks to document-level max similarity
     const semanticByDoc = new Map<
@@ -166,8 +189,10 @@ export class HybridSearchService {
         semanticEntry?.chunk.version_id ??
         (doc as { version_id?: string | null }).version_id ??
         doc.id;
-      const chunkId = semanticEntry?.chunk.chunk_id ?? null;
-      const pageNumber = semanticEntry?.chunk.page_number ?? null;
+      // The passage containing the words is the better one to show and quote.
+      const passage = doc.content ? doc : semanticEntry?.chunk;
+      const chunkId = passage?.chunk_id ?? null;
+      const pageNumber = passage?.page_number ?? null;
       candidates.set(doc.id, {
         document_id: doc.id,
         title: doc.title,
@@ -187,6 +212,8 @@ export class HybridSearchService {
           ...(normLexical > 0 ? ['lexical'] : []),
           ...(normSemantic > 0 ? ['semantic'] : []),
         ],
+        content: passage?.content ?? null,
+        snippet: doc.snippet ?? (passage?.content ? startOf(passage.content) : null),
       });
     }
 
@@ -211,6 +238,8 @@ export class HybridSearchService {
         semantic_score: entry.similarity,
         hybrid_score: hybrid,
         match_reasons: ['semantic'],
+        content: entry.chunk.content,
+        snippet: startOf(entry.chunk.content),
       });
     }
 
@@ -226,6 +255,17 @@ export class HybridSearchService {
     });
 
     return finalRanked.slice(offset, offset + limit);
+  }
+
+  /** Null when there is no model, or it can't be reached: keyword search still works. */
+  private async embedQuery(text: string): Promise<number[] | null> {
+    if (this.embeddingProvider.enabled === false) return null;
+    try {
+      const [embedding] = await this.embeddingProvider.embed([text]);
+      return embedding && embedding.length > 0 ? embedding : null;
+    } catch {
+      return null;
+    }
   }
 
   modelName(): string {

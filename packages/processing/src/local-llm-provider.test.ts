@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocalLLMProvider, createLocalLLMProvider } from './local-llm-provider.js';
-import { createLLMProvider } from './mock-llm-provider.js';
+import { createLLMProvider, isLLMConfigured } from './mock-llm-provider.js';
 
 function mockOllamaGenerate(text: string): Response {
   return new Response(JSON.stringify({ model: 'qwen2:7b', response: text }), {
@@ -11,15 +11,23 @@ function mockOllamaGenerate(text: string): Response {
 }
 
 function mockOllamaChat(text: string): Response {
-  return new Response(JSON.stringify({ model: 'qwen2:7b', message: { role: 'assistant', content: text } }), {
-    status: 200,
-    headers: { 'Content-Type': 'application/json' },
-  });
+  return new Response(
+    JSON.stringify({ model: 'qwen2:7b', message: { role: 'assistant', content: text } }),
+    {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    },
+  );
 }
 
 function mockOpenAIChat(text: string): Response {
   return new Response(
-    JSON.stringify({ id: 'chatcmpl-123', object: 'chat.completion', model: 'qwen2:7b', choices: [{ index: 0, message: { role: 'assistant', content: text }, finish_reason: 'stop' }] }),
+    JSON.stringify({
+      id: 'chatcmpl-123',
+      object: 'chat.completion',
+      model: 'qwen2:7b',
+      choices: [{ index: 0, message: { role: 'assistant', content: text }, finish_reason: 'stop' }],
+    }),
     { status: 200, headers: { 'Content-Type': 'application/json' } },
   );
 }
@@ -70,7 +78,9 @@ describe('LocalLLMProvider', () => {
       'http://localhost:11434/api/generate',
       expect.objectContaining({ method: 'POST' }),
     );
-    const body = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string) as Record<string, unknown>;
+    const body = JSON.parse(
+      (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string,
+    ) as Record<string, unknown>;
     expect(body.model).toBe('qwen2:7b');
     expect(body.prompt).toBe('Hi');
   });
@@ -84,7 +94,9 @@ describe('LocalLLMProvider', () => {
     const res = await provider.generate({ prompt: 'Hi', systemPrompt: 'You are helpful' });
     expect(res.text).toBe('Chat hello');
     expect(fetchMock).toHaveBeenCalledWith('http://localhost:11434/api/chat', expect.anything());
-    const body = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string) as { messages: Array<{ role: string; content: string }> };
+    const body = JSON.parse(
+      (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string,
+    ) as { messages: Array<{ role: string; content: string }> };
     expect(body.messages).toEqual([
       { role: 'system', content: 'You are helpful' },
       { role: 'user', content: 'Hi' },
@@ -99,17 +111,29 @@ describe('LocalLLMProvider', () => {
     });
     const res = await provider.generate({ prompt: 'Hi' });
     expect(res.text).toBe('OpenAI hello');
-    expect(fetchMock).toHaveBeenCalledWith('http://localhost:8000/v1/chat/completions', expect.anything());
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://localhost:8000/v1/chat/completions',
+      expect.anything(),
+    );
   });
 
   it('throws on HTTP error', async () => {
-    const fetchMock = vi.fn(async () => new Response('Internal Error', { status: 500, statusText: 'Internal Server Error' }));
+    const fetchMock = vi.fn(
+      async () =>
+        new Response('Internal Error', { status: 500, statusText: 'Internal Server Error' }),
+    );
     const provider = new LocalLLMProvider({ fetchImpl: fetchMock as unknown as typeof fetch });
     await expect(provider.generate({ prompt: 'test' })).rejects.toThrow(/LLM request failed.*500/);
   });
 
   it('throws on unexpected shape', async () => {
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ unexpected: true }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ unexpected: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    );
     const provider = new LocalLLMProvider({ fetchImpl: fetchMock as unknown as typeof fetch });
     await expect(provider.generate({ prompt: 'test' })).rejects.toThrow(/Unexpected LLM response/);
   });
@@ -131,7 +155,10 @@ describe('LocalLLMProvider', () => {
       fetchImpl: fetchMock as unknown as typeof fetch,
     });
     await provider.generate({ prompt: 'test' });
-    expect(fetchMock).toHaveBeenCalledWith('http://localhost:11434/api/generate', expect.anything());
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://localhost:11434/api/generate',
+      expect.anything(),
+    );
   });
 
   it('createLocalLLMProvider factory works', async () => {
@@ -146,7 +173,9 @@ describe('LocalLLMProvider', () => {
     const fetchMock = vi.fn(async () => mockOllamaGenerate('hi'));
     const provider = new LocalLLMProvider({ fetchImpl: fetchMock as unknown as typeof fetch });
     await provider.generate({ prompt: 'test', temperature: 0.7, maxTokens: 100 });
-    const body = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string) as Record<string, unknown>;
+    const body = JSON.parse(
+      (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string,
+    ) as Record<string, unknown>;
     // For ollama-generate, options contains temperature and num_predict
     const options = (body.options as Record<string, unknown>) ?? body;
     expect(options.temperature ?? body.temperature).toBeDefined();
@@ -161,10 +190,18 @@ describe('createLLMProvider factory switch', () => {
     vi.restoreAllMocks();
   });
 
-  it('returns mock by default', async () => {
+  it('has no model by default, instead of making answers up', () => {
     delete process.env.LLM_PROVIDER;
-    const provider = createLLMProvider();
-    expect(provider.modelName()).toBe('mock-qwen2-7b');
+    expect(isLLMConfigured()).toBe(false);
+    expect(() => createLLMProvider()).toThrow('No language model is configured');
+  });
+
+  it('refuses the mock in production', () => {
+    process.env.LLM_PROVIDER = 'mock';
+    expect(isLLMConfigured()).toBe(true);
+    vi.stubEnv('NODE_ENV', 'production');
+    expect(() => createLLMProvider()).toThrow('cannot run in production');
+    vi.unstubAllEnvs();
   });
 
   it('returns local for ollama/openai aliases', () => {

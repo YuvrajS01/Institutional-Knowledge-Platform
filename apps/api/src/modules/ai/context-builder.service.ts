@@ -16,6 +16,8 @@ export interface BuiltContext {
 const DEFAULT_MAX_TOKENS = 3000;
 const DEFAULT_MAX_CHUNKS = 5;
 const CHARS_PER_TOKEN = 4;
+/** Longer than any chunk (700 tokens), so an answer near the end of one isn't cut off. */
+const MAX_PASSAGE_CHARS = 3200;
 
 function estimateTokens(text: string): number {
   const trimmed = text.trim();
@@ -70,8 +72,7 @@ export class ContextBuilderService {
     let tokenCount = estimateTokens(systemPrompt) + estimateTokens(text) + 50; // overhead
 
     for (const doc of retrieved.slice(0, maxChunks)) {
-      // Use title as proxy for content length if content not available at this level
-      const contentForTokens = (doc as unknown as { content?: string }).content ?? doc.title;
+      const contentForTokens = doc.content?.slice(0, MAX_PASSAGE_CHARS) ?? doc.title;
       const chunkTokens = estimateTokens(contentForTokens) + 20; // citation overhead
       if (tokenCount + chunkTokens > maxTokens) break;
       selected.push(doc);
@@ -95,8 +96,7 @@ export class ContextBuilderService {
 
     const contextBlocks = selected.map((doc, idx) => {
       const n = idx + 1;
-      const content = (doc as unknown as { content?: string }).content ?? '';
-      const snippet = content ? `\nContent: ${content.slice(0, 800)}` : '';
+      const snippet = doc.content ? `\nContent: ${doc.content.slice(0, MAX_PASSAGE_CHARS)}` : '';
       const citation = citations[idx]!;
       // Spec-compliant citation line: includes version and page for traceability
       return `[${n}] ${doc.title} (ID: ${doc.document_id}, Version: ${citation.version_id}${citation.page ? `, Page: ${citation.page}` : ''}${doc.department_id ? `, Dept: ${doc.department_id}` : ''})${snippet}\nScore: ${doc.hybrid_score.toFixed(3)} (${doc.match_reasons.join(', ')})`;

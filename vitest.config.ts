@@ -14,6 +14,14 @@ export default defineConfig({
   test: {
     include: ['apps/**/*.test.ts', 'packages/**/*.test.ts', 'tests/**/*.test.ts'],
     environment: 'node',
+    // Fixed stand-ins, so tests need no model. The real default is no model at all.
+    env: {
+      EMBEDDING_PROVIDER: 'mock',
+      LLM_PROVIDER: 'mock',
+      METADATA_PROVIDER: 'heuristic',
+      DATE_PROVIDER: 'heuristic',
+      SEARCH_MIN_SIMILARITY: '0',
+    },
     globalSetup: ['./tests/integration/global-setup.ts'],
     teardown: ['./tests/integration/global-teardown.ts'],
     testTimeout: 20_000,
